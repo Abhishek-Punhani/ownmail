@@ -1,0 +1,70 @@
+\chapter{Phase 8: telling other systems}
+
+\section{What was built}
+\begin{itemize}[nosep]
+\item \textbf{Monitoring} (\code{internal/meter}): numbers for Datadog, SigNoz, Grafana and others.
+\item \textbf{Webhooks} (\code{internal/hooks}): a call to another program when something happens, also as a Slack message.
+\end{itemize}
+The rule for both: \textbf{numbers and states go out, never what a mail says or who wrote it.}
+
+\section{The concepts}
+\subsection{One language for all}
+Every monitoring company used to have its own format. \textbf{OpenTelemetry} is a common one. We speak it once and reach all of them. The settings are its standard variables, such as \code{OTEL\_EXPORTER\_OTLP\_ENDPOINT}.
+
+\subsection{Counters and gauges}
+A \emph{counter} only grows: mails received. A \emph{gauge} goes up and down: mails that wait. A counter can be reported as a total (``105 so far'') or as a change (``3 since the last time'').
+
+\subsection{Webhooks}
+Asking ``anything new?'' every second is wasteful. With a webhook, we call you. But anybody can call your address. So we sign each call with a secret that only you and we know (\emph{HMAC}), following the \emph{Standard Webhooks} rules, for which libraries exist.
+
+\section{How it is implemented}
+\subsection{Totals or changes}
+\gocode{phase8/send.txt}{meter.go}
+Datadog answers ``success'' to totals and then silently drops them. So the server switches to changes when it sees Datadog's address. The last reported state is replaced only after a success. After a failure, the next report covers both times and nothing is lost.
+
+\subsection{The signature}
+\gocode{phase8/sig.txt}{hooks.go}
+The time is part of it, so the receiver can refuse old copies. The number stays the same for every try, so the receiver can notice repeats.
+
+\subsection{Not into your own network}
+\gocode{phase8/dial.txt}{hooks.go}
+This looks at the address at the moment of connecting, after the name was looked up. Only the owner can allow an inside address, with \code{-local}.
+
+\section{Edge cases}
+\begin{longtable}{@{}L{58mm}L{92mm}@{}}
+\toprule Case & What happens and why\\\midrule\endhead
+Receiver is down & Kept locked on the disk; tried again for three days\\
+Receiver redirects & Not followed; signature and content stay with one address\\
+One slow receiver & The others do not wait for it\\
+Too many different labels & Limited to 500, because monitoring services charge for each\\
+Monitoring key over plain HTTP & The server does not start\\
+Slack address in the list & Only the host is shown, because the rest is a secret\\
+Vault closed & Events in this time are not kept. The state of the mails is\\
+\bottomrule
+\end{longtable}
+
+\section{How it was attacked}
+\begin{longtable}{@{}L{48mm}L{98mm}@{}}
+\toprule Test & How it works, and the result\\\midrule\endhead
+Lost report & A fake service refuses one report. The next one held the full number\\
+Error, redirect, restart & The receiver first fails, then redirects to another server. After a restart, the event arrived once, and nothing reached the other server\\
+Inside address & The call was refused at the moment of connecting\\
+Leaks & In the story of phase 7, all reports and events were searched for names, addresses and words of the mails: none found\\
+\bottomrule
+\end{longtable}
+
+\begin{limit}{Not tested yet}
+The reports were read by our own test with OpenTelemetry's official definitions, not by a real Datadog, SigNoz or Slack account. Teams and PagerDuty need formats of their own and are not built.
+\end{limit}
+
+\section{Check yourself}
+\begin{enumerate}[nosep]
+\item Why is the time part of the signature?
+\item ``3 since the last time'' gets lost. What must the next report say?
+\end{enumerate}
+\begin{idea}{Answers}
+\begin{enumerate}[nosep]
+\item Otherwise an old, copied call would stay valid forever.
+\item The change since the last report that \emph{arrived}, so the 3 are included.
+\end{enumerate}
+\end{idea}

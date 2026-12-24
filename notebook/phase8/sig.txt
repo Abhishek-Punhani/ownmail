@@ -1,0 +1,6 @@
+func signature(secret []byte, id, at string, body []byte) string {
+  m := hmac.New(sha256.New, secret)
+  m.Write([]byte(id + "." + at + "."))
+  m.Write(body)
+  return "v1," + base64.StdEncoding.EncodeToString(m.Sum(nil))
+}

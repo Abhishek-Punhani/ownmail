@@ -1,0 +1,9 @@
+if !h.Local { // looks at the address that is really used, after the name was looked up
+  d.Control = func(_, addr string, _ syscall.RawConn) error {
+    ap, err := netip.ParseAddrPort(addr)
+    if err != nil || outbox.Inside(ap.Addr()) {
+      return errors.New("inside")
+    }
+    return nil
+  }
+}
