@@ -1,0 +1,6 @@
+apiVersion: v2
+name: ownmail
+description: A mail server that locks what it stores, with strict limits for AI apps
+type: application
+version: 0.12.0
+appVersion: "0.12.0"
