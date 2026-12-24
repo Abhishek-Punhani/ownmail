@@ -1,0 +1,10 @@
+/bin/
+/data/
+/dist/
+/training/data/
+/PRODUCT_REVIEW.md
+__pycache__/
+*.log
+.DS_Store
+.terraform/
+*.tfstate*
