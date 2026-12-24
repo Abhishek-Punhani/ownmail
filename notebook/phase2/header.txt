@@ -1,0 +1,22 @@
+func (s *sigTags) headerHash(fs []field) []byte {
+  var b bytes.Buffer
+  used := map[int]bool{}
+  canon := func(f field, raw string) string {
+    if s.hCanon == "relaxed" {
+      return relaxHeader(f, raw)
+    }
+    return raw
+  }
+  for _, name := range s.signed {
+    for i := len(fs) - 1; i >= 0; i-- { // from the bottom: new fields are added on top
+      if !used[i] && fs[i].is(name) {
+        used[i] = true
+        b.WriteString(canon(fs[i], fs[i].raw) + "\r\n")
+        break
+      }
+    }
+  }
+  b.WriteString(canon(s.field, withoutB(s.raw)))
+  h := sha256.Sum256(b.Bytes())
+  return h[:]
+}

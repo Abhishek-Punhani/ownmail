@@ -1,0 +1,20 @@
+if s.lookups++; s.lookups > maxLookups {
+  return false, PermError
+}
+name := domain
+if t.spec != "" {
+  if name, bad = s.expand(t.spec, domain); bad != "" {
+    return false, bad
+  }
+}
+if t.name == "include" {
+  switch r := s.check(name); r {
+  case Pass:
+    return true, ""
+  case TempError:
+    return false, TempError
+  case PermError, None:
+    return false, PermError
+  }
+  return false, ""
+}

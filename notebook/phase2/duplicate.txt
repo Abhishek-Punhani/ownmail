@@ -1,0 +1,20 @@
+// Fields that may occur once. A second copy means that two programs could read two
+// different emails out of the same bytes, for example another subject than the signed one.
+var single = []string{"From", "Sender", "Reply-To", "To", "Cc", "Subject", "Date", "Message-ID",
+  "MIME-Version", "Content-Type", "Content-Transfer-Encoding"}
+
+func duplicate(fs []field) string {
+  for _, s := range single {
+    n := 0
+    for _, f := range fs {
+      // "From : x" is not legal, but some mail apps read it as From.
+      if strings.EqualFold(strings.TrimRight(f.name, " \t"), s) {
+        n++
+      }
+    }
+    if n > 1 {
+      return s
+    }
+  }
+  return ""
+}

@@ -1,0 +1,24 @@
+func (b *bodyHash) Write(p []byte) (int, error) {
+  for _, c := range p {
+    switch {
+    case c == '\r': // always followed by a line feed here
+    case c == '\n':
+      b.lines++
+      b.space = false
+    case b.relaxed && (c == ' ' || c == '\t'):
+      b.space = true
+    default:
+      for ; b.lines > 0; b.lines-- {
+        b.put("\r\n")
+      }
+      if b.space {
+        b.put(" ")
+        b.space = false
+      }
+      b.w.WriteByte(c)
+      b.n++
+      b.st = true
+    }
+  }
+  return len(p), nil
+}

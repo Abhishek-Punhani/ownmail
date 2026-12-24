@@ -1,0 +1,11 @@
+if start && len(l) > 0 && l[0] != ' ' && l[0] != '\t' {
+  name, _, _ := bytes.Cut(l, []byte(":"))
+  n := strings.ToLower(strings.TrimSpace(string(name)))
+  drop = n == "authentication-results" || n == "return-path" || strings.HasPrefix(n, "x-ownmail-")
+  if n == "received" {
+    hops++
+  }
+}
+if !drop {
+  w.Write(l)
+}

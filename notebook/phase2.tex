@@ -1,0 +1,235 @@
+\chapter{Phase 2: is the sender real?}
+
+\section{What was built}
+In phase 1 anyone could write \code{elon@tesla.com} and be believed. Now every email is checked with three standards before it is stored, and gets one of three marks:
+
+\begin{center}
+\begin{tabular}{@{}lL{62mm}L{52mm}@{}}
+\toprule
+Mark & Meaning & What happens\\\midrule
+verified & The domain in the \code{From} line is proven & Inbox, shown with a tick\\
+unproven & Nothing proves it, and the owner does not say that this is wrong & Inbox, shown with a question mark\\
+suspicious & Nothing proves it, and the owner says that real mail always passes & Separate folder\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{center}
+\begin{tabular}{@{}L{52mm}L{96mm}@{}}
+\toprule
+File & Job\\\midrule
+\code{internal/auth/dns.go} & Asks DNS, and keeps ``nothing there'' apart from ``no answer''\\
+\code{internal/auth/spf.go} & SPF: may this computer send for that domain?\\
+\code{internal/auth/message.go} & Reads the header strictly, finds the author\\
+\code{internal/auth/dkim.go} & DKIM: is the signature valid?\\
+\code{internal/auth/dmarc.go} & DMARC: does the proof match the visible name?\\
+\code{internal/auth/judge.go} & Puts it together and decides\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The hash functions and signature mathematics come from Go's standard library. Everything else is ours.
+
+\section{The concepts}
+
+\subsection{DNS, the public phone book}
+DNS answers questions such as ``which address has tesla.com?''. A domain's owner decides what it answers for that domain. So a text placed there is a public statement by the owner, and all three checks are built on that. The record types used here:
+
+\begin{center}
+\begin{tabular}{@{}ll@{}}
+\toprule Type & Holds\\\midrule
+A, AAAA & IPv4 and IPv6 addresses of a name\\
+MX & The servers that receive mail for a domain\\
+TXT & Free text; SPF, DKIM and DMARC live here\\
+PTR & The name of an address (the reverse direction)\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{idea}{``No'' is not the same as ``I could not ask''}
+DNS may say ``that record does not exist'', or it may not answer at all. The first is a fact. The second is ignorance. If we treated silence as ``no'', honest mail would be marked as forged whenever DNS had a problem. If we treated it as ``yes'', an attacker would only have to disturb our DNS. So we answer 451: try again later.
+\end{idea}
+
+\subsection{SPF: the guest list}
+The owner publishes which computers may send mail for the domain:
+\begin{lstlisting}
+v=spf1 ip4:192.0.2.0/24 include:mail-company.example -all
+\end{lstlisting}
+Read from left to right; the first match decides. Here: this network, whatever the mail company lists, and nobody else (\code{-all}).
+
+SPF has two weaknesses. It checks the \textbf{envelope} sender, which the reader never sees. And it breaks when mail is forwarded, because the forwarding computer is not on the list.
+
+\subsection{Hashes and signatures}
+A \textbf{hash} turns any text into a short fingerprint. Change one letter and the fingerprint is completely different; nobody can find a second text with the same one.
+
+A \textbf{signature} uses a pair of keys. The private key makes signatures and stays secret. The public key can only check them, so it can be published. Signing the fingerprint of a text proves two things: the owner of the private key signed it, and the text has not changed since.
+
+\subsection{DKIM: the wax seal}
+The sending server signs the text and some header lines, and adds the result as a line:
+\begin{lstlisting}
+DKIM-Signature: a=rsa-sha256; d=tesla.com; s=key1; h=from:to:subject; bh=...; b=...
+\end{lstlisting}
+\code{d} is the domain, \code{s} says which of its keys, \code{h} which header lines are covered, \code{bh} the hash of the text and \code{b} the signature. The public key is in DNS under \code{key1.\_domainkey.tesla.com}.
+
+Unlike SPF, the seal travels with the email, so it survives forwarding.
+
+\textbf{Canonicalization.} Servers on the way sometimes change spacing. Before hashing, both sides bring the text into an agreed form. \emph{Simple} changes almost nothing. \emph{Relaxed} treats several spaces as one and ignores them at line ends.
+
+DKIM's weakness: it proves that \emph{some} domain signed. An attacker can sign honestly with \code{evil.com} and still write Tesla in the \code{From} line.
+
+\subsection{DMARC: the rule that connects them}
+DMARC requires that a proven domain \textbf{matches the visible one}. This is called \emph{alignment}.
+
+\begin{center}
+\begin{tikzpicture}[s/.style={draw=ink,fill=pale,rounded corners=2pt,minimum height=10mm,text width=34mm,align=center,font=\small},>={Stealth},l/.style={font=\scriptsize,above}]
+\node[s](a)at(0,1){SPF proves the envelope domain};\node[s](b)at(0,-1){DKIM proves the signing domain};\node[s](c)at(6,0){Is it the owner of the \code{From} domain?};\node[s,fill=ink,text=white](d)at(12,1){verified};\node[s,draw=warn,fill=warnpale](e)at(12,-1){do what the owner asks};
+\draw[->](a.east)--(c.west);\draw[->](b.east)--(c.west);\draw[->](c.east)--node[l,sloped]{yes, one is enough}(d.west);\draw[->](c.east)--node[l,below,sloped]{no}(e.west);
+\end{tikzpicture}
+\end{center}
+
+The owner publishes a wish under \code{\_dmarc.tesla.com}: \code{p=none} (only watching), \code{p=quarantine} (treat as suspicious) or \code{p=reject}.
+
+\subsection{Who owns a subdomain?}
+\code{mail.example.com} and \code{example.com} have the same owner. \code{a.co.uk} and \code{b.co.uk} do not. Programs used to need a long list of such endings. The new DMARC standard, RFC 9989 of May 2026, replaces it with the \textbf{tree walk}: ask for a policy at the domain, then one level up, and so on, with at most eight questions. A registry can mark itself with \code{psd=y}.
+
+\subsection{Why p=reject does not mean reject}
+A mailing list receives your email, adds a footer and sends it on. The footer breaks the seal, and the list's computer is not on your guest list. So honest mail fails both checks. RFC 9989 therefore says that receivers \emph{must not} refuse mail only because of \code{p=reject}, and should treat it as suspicious unless they know more. We do that.
+
+\section{How it is implemented}
+
+\subsection{SPF: work limits}
+An SPF record is a small program written by a stranger, and it can include other records. Without limits it could keep us busy forever, or use us to flood someone else's DNS.
+\gocode{phase2/limits.txt}{spf.go: every question to DNS counts, across all includes.}
+At most 10 questions, and at most 2 may lead nowhere. Note that a \emph{fail} inside an include only means ``not this group''; it does not fail the whole record.
+
+\subsection{DKIM: hashing the text while it streams}
+\gocode{phase2/body.txt}{dkim.go: spaces and line breaks are held back until we know that they count.}
+Empty lines at the very end do not count, but we cannot know that a line is the last one until the text ends. So line breaks are only counted, and written once more text follows. This needs the same small memory for any size of email.
+
+\subsection{DKIM: the header}
+\gocode{phase2/header.txt}{dkim.go: lines are taken from the bottom up.}
+Each server adds its lines on top, so the original ones are at the bottom. A signature cannot cover itself, so the \code{b=} part is emptied before hashing.
+
+\subsection{The same bytes, two readings}
+Researchers at USENIX Security 2020 (\emph{Composition Kills}) showed that many attacks do not break any check. They make the checking program and the mail app read \emph{different} senders from the same email, for example with two \code{From} lines. They found 19 of 29 programs that did not refuse this.
+\gocode{phase2/duplicate.txt}{message.go}
+Two \code{From} lines, or \code{From :} with a space, are refused outright. A second subject, date or similar makes the signature worthless.
+
+\gocode{phase2/partial.txt}{dkim.go: a seal on half of a letter is no seal.}
+DKIM allows signing only the first \code{l} bytes. Anyone can then add text below. The standard permits it; we do not trust it.
+
+\subsection{DMARC: climbing the tree}
+\gocode{phase2/walk.txt}{dmarc.go}
+
+\subsection{The decision}
+\gocode{phase2/verdict.txt}{judge.go: the order of the cases matters.}
+A valid proof wins even if another check had no answer. Only then do we ask whether something was uncertain.
+
+\subsection{Nobody grades their own homework}
+Our result is written on top of the email. A stranger could write the same line into their own mail, so such lines are removed first:
+\gocode{phase2/strip.txt}{spool.go}
+
+\section{Edge cases}
+\begin{longtable}{@{}L{58mm}L{92mm}@{}}
+\toprule Case & What happens and why\\\midrule\endhead
+DNS does not answer & 451 if the owner has a strict policy, or if the policy itself cannot be read\\
+Bounce with an empty sender & SPF checks the name from the greeting\\
+Two SPF records, or a typing error in one & Error, so no proof. Guessing would help attackers\\
+\code{+all} (everyone may send) & Passes, but only proves that careless domain itself\\
+Signature with SHA-1, or RSA under 1024 bits & Not accepted; these can be forged\\
+Huge RSA key (over 8192 bits) & Not accepted; checking it costs too much\\
+50 signatures on one email & Only the first 8 are checked\\
+Key withdrawn (\code{p=} empty) & Not accepted\\
+Signature expired & Fails\\
+Subject not covered by the signature & Fails, since anyone could have changed it\\
+Authors from two domains & Refused; there is no single sender to check\\
+\code{From} line cannot be read & Suspicious folder; careless senders exist, so nothing is lost\\
+Subdomain that does not exist & The owner may have a stricter rule for it (\code{np=})\\
+Owner is still testing (\code{t=y}) & One step milder, as the standard asks\\
+Neighbours below one registry & Not the same owner (\code{psd=y})\\
+Header over 512 KB & Refused\\
+Domain with odd characters & Left out of our report, so it cannot break its format\\
+\bottomrule
+\end{longtable}
+
+\section{How it was tested, and what that proves}
+
+\subsection{Tests written by others}
+A test that I write can share my misunderstanding. So the main tests are not mine:
+\begin{itemize}[nosep]
+\item \textbf{SPF:} the public suite for RFC 7208, 203 cases, all pass. The first run had 195. Seven failures were mistakes in reading the test file; one was a real bug (names in DNS may contain spaces).
+\item \textbf{DKIM:} the signed emails printed in RFC 8463 (Ed25519 and RSA) and RFC 6376. A signature cannot fit by luck, so passing means that hashing and formatting are right.
+\end{itemize}
+The second example first failed. The printed page has two spaces after a full stop where the signed text has one, and five spaces of indentation instead of six. With the original spacing it passes. This is how strict \emph{simple} mode is.
+
+\subsection{32 honest and dishonest emails}
+Each is sent through the whole decision with a made-up DNS: false letters with honest envelopes, valid seals of the wrong domain, changed text, added text, second subjects, invented subdomains, neighbours in one registry, missing answers. Every result must be exactly as expected.
+
+\subsection{Random inputs}
+\begin{itemize}[nosep]
+\item 518,000 random texts: the streaming hash must equal a slow and simple second version.
+\item 211,000 random emails \emph{together with} random DNS answers: no crash, and our report must keep its shape, so nobody can add lines to it.
+\end{itemize}
+
+\subsection{The real internet}
+A forged email from \code{elon@tesla.com} was sent to the running server, which asked the real DNS:
+\begin{lstlisting}
+Authentication-Results: mail.example.test;
+    spf=fail smtp.mailfrom=tesla.com;
+    dkim=none;
+    dmarc=fail (the owner asks for reject) header.from=tesla.com
+X-Ownmail-Sender: suspicious: tesla.com says that its real mail passes this check
+\end{lstlisting}
+Its own claim, \code{X-Ownmail-Sender: verified}, had been removed.
+
+\subsection{Again: crashes and floods}
+The code that saves mail changed, so those tests ran again. 32 kills, 1,012 confirmed emails, none lost. Memory stayed at 20\,MB.
+
+\begin{limit}{What has not been tested}
+No real signed email has arrived yet, since the server is not on the internet. The DKIM check has seen only the standards' examples and emails signed by the test itself.
+\end{limit}
+
+\section{Mistakes made on the way}
+\begin{enumerate}[nosep]
+\item \textbf{Fake DNS hid a real problem.} All tests passed, and then the real tesla.com got ``try again later''. DNS answers normally travel in one small packet. Tesla's text records are too large for that and need a TCP connection, which the home router does not offer. The server was right to say ``I could not ask'', but it needed the option \code{-dns} to ask another server.
+\item \textbf{A converter that changed the data.} The first reader of the SPF suite turned some IPv6 addresses into other values.
+\item \textbf{The printed example} was taken as exact when it was not.
+\end{enumerate}
+
+\section{What these checks cannot do}
+\begin{itemize}[nosep]
+\item \textbf{Lookalikes.} \code{tes1a.com} can pass every check. ``Verified'' means ``really from this domain'', never ``honest''.
+\item \textbf{False display names.} \code{"elon@tesla.com" <x@evil.com>} is verified as evil.com. The next step must show that clearly.
+\item \textbf{Stolen accounts.} Mail from a hacked mailbox is real mail.
+\item \textbf{Shared senders.} Many companies list the same mail provider in SPF. If one customer of that provider can fake the envelope, SPF passes for the others. That is why the mark says ``by network'' or ``by signature'', and the second is stronger.
+\item \textbf{Replay.} A signed email can be sent again, unchanged, to a million people.
+\item \textbf{False DNS answers.} We trust our DNS server. A server of our own that checks DNSSEC would reduce that risk.
+\item \textbf{Quantum computers.} RSA and Ed25519 signatures could be forged by a large one. Lattice signatures exist, but the DKIM standards that we follow do not include them, and their keys are too large for a small DNS answer: the problem we just met.
+\end{itemize}
+Also missing: the daily reports that DMARC asks receivers to send, and any memory of senders.
+
+\section{Check yourself}
+\begin{enumerate}[nosep]
+\item Why is SPF alone not enough to stop the fake Elon?
+\item An email has a perfectly valid DKIM signature. Why can it still be a forgery?
+\item Why do we take header lines from the bottom up?
+\item Why does a missing DNS answer lead to 451 and not to ``suspicious''?
+\item Why does honest mail from a mailing list fail?
+\end{enumerate}
+\begin{idea}{Answers}
+\begin{enumerate}[nosep]
+\item It checks the envelope. The attacker uses their own domain there and writes Tesla in the letter.
+\item The signature may belong to another domain than the one in the \code{From} line.
+\item Lines added later are on top. The signed ones are at the bottom.
+\item It is not evidence. With 451 the sender keeps the mail and tries again.
+\item The footer breaks the signature, and the list's computer is not in the author's SPF record.
+\end{enumerate}
+\end{idea}
+
+\section{Read more}
+\begin{itemize}[nosep]
+\item SPF, RFC 7208: \url{https://www.rfc-editor.org/rfc/rfc7208}
+\item DKIM, RFC 6376 and RFC 8463: \url{https://www.rfc-editor.org/rfc/rfc6376}
+\item DMARC, RFC 9989: \url{https://www.rfc-editor.org/rfc/rfc9989}
+\item Composition Kills: \url{https://www.usenix.org/system/files/sec20-chen-jianjun.pdf}
+\end{itemize}

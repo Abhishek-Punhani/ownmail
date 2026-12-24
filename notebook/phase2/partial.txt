@@ -1,0 +1,9 @@
+if l, ok := s.tags["l"]; ok {
+  // l= lets a signer cover only the first bytes. Anyone can then add text below.
+  if n, err := strconv.ParseInt(l, 10, 64); err != nil || n != size {
+    return Fail, "only part of the text is signed"
+  }
+}
+if !bytes.Equal(sum, s.hash) {
+  return Fail, "the text was changed"
+}

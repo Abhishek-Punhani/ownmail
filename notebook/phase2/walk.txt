@@ -1,0 +1,22 @@
+func walk(ctx context.Context, dns DNS, domain string) ([]*policy, error) {
+  labels := strings.Split(domain, ".")
+  var out []*policy
+  for q := 0; q < 8 && len(labels) > 0; q++ {
+    p, err := fetchPolicy(ctx, dns, strings.Join(labels, "."))
+    if err != nil {
+      return nil, err
+    }
+    if p != nil {
+      out = append(out, p)
+      if s := p.tags["psd"]; s == "y" || s == "n" {
+        break
+      }
+    }
+    if len(labels) > 8 {
+      labels = labels[len(labels)-7:]
+    } else {
+      labels = labels[1:]
+    }
+  }
+  return out, nil
+}
