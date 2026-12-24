@@ -1,0 +1,3 @@
+if l.secret { // otherwise an app could find out a code by searching for it
+  return false
+}

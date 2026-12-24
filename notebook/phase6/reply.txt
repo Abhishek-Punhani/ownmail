@@ -1,0 +1,5 @@
+// The recipient comes from the mail, never from the app.
+d := &Draft{ID: hex.EncodeToString(r[:]), App: a.Name, User: a.User, To: l.From, Subject: subject, Text: text, Mail: l.id, Proven: l.proven, Created: time.Now().UTC().Truncate(time.Second)}
+if messageID.MatchString(l.messageID) { // a stranger wrote it, and it goes into our header
+  d.InReplyTo = l.messageID
+}

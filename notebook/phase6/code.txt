@@ -1,0 +1,7 @@
+// Code stands for exactly this content. Who approves a code approves what they read, and
+// not something that was put in its place meanwhile.
+func (d *Draft) Code() string {
+  b, _ := json.Marshal(d)
+  h := sha256.Sum256(b)
+  return hex.EncodeToString(h[:5])
+}

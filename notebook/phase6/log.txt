@@ -1,0 +1,8 @@
+v, what, err := Tools(app)[i].run(g, app, in)
+if err != nil {
+  what = "refused"
+}
+if e := g.note(app.Name, tool, what); e != nil {
+  return nil, e
+}
+return v, err
