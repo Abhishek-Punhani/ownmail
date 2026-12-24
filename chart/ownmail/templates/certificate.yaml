@@ -1,0 +1,12 @@
+{{- if .Values.certManager.issuer }}
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ include "ownmail.name" . }}
+  labels: {{- include "ownmail.labels" . | nindent 4 }}
+spec:
+  secretName: {{ include "ownmail.tls" . }}
+  dnsNames: [{{ required "certManager.host is needed, such as mail.example.com" .Values.certManager.host | quote }}]
+  privateKey: {algorithm: ECDSA, size: 256, rotationPolicy: Always} # the server rereads the files
+  issuerRef: {group: cert-manager.io, kind: {{ .Values.certManager.kind }}, name: {{ .Values.certManager.issuer }}}
+{{- end }}
