@@ -1,0 +1,26 @@
+{{ if and .Values.web.enabled .Values.gate.enabled }}Three{{ else }}Two{{ end }} steps are left.
+
+1. Find the public address of the server:
+   kubectl -n {{ .Release.Namespace }} get service {{ include "ownmail.name" . }}
+
+2. Answer the questions. This makes the vault and can set the DNS entries at Cloudflare:
+   kubectl -n {{ .Release.Namespace }} exec -it {{ include "ownmail.name" . }}-0 -- ownmail setup
+{{- if and .Values.web.enabled .Values.gate.enabled }}
+
+3. Make a pass for the gate in front of the mailbox page:
+   kubectl -n {{ .Release.Namespace }} exec -it {{ include "ownmail.name" . }}-0 -- ownmail pass add me
+{{- end }}
+
+{{- if .Values.unlock.secret }}
+
+The vault opens by itself, with the secret "{{ .Values.unlock.secret }}". Everybody who can read secrets here can open the mail.
+Do the setup first with the same passphrase.
+{{- else }}
+
+After every restart of the pod the vault is closed. Mail still arrives, but sending waits. Open it:
+   kubectl -n {{ .Release.Namespace }} exec -it {{ include "ownmail.name" . }}-0 -- ownmail open
+{{- end }}
+{{- if not (include "ownmail.tls" .) }}
+
+There is no certificate yet (certManager or tlsSecret), so phones will not trust this server.
+{{- end }}
