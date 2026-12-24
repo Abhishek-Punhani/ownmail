@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ownmail agents</title>
+<style>
+:root { color-scheme: light dark; --page: light-dark(#f6f8f7, #0f1613); --card: light-dark(#fff, #17211c); --ink: light-dark(#16211c, #e6eeea); --dim: light-dark(#53635b, #9db0a6); --line: light-dark(#d5ddd9, #2c3a34); --mark: light-dark(#0f7a5f, #3fae87); --bad: light-dark(#a32c2c, #f09b9b); }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 16px/1.5 system-ui, sans-serif; }
+header, main { max-width: 1040px; margin: 0 auto; padding: 20px; }
+header { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline; padding-bottom: 0; }
+h1 { font-size: 22px; margin: 0; } h2 { font-size: 19px; margin: 0; } h3 { font-size: 15px; margin: 22px 0 8px; }
+.dim { color: var(--dim); } .small { font-size: 14px; } p { margin: 4px 0; }
+article { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; margin-bottom: 18px; }
+.top { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; } .top .dim { flex: 1; }
+button, select, input { font: inherit; font-size: 15px; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; }
+button { cursor: pointer; } input { width: 110px; } button:hover, select:hover { border-color: var(--dim); }
+:focus-visible { outline: 2px solid var(--mark); outline-offset: 2px; }
+.two { display: grid; grid-template-columns: 3fr 2fr; gap: 8px 36px; }
+.bar { display: grid; grid-template-columns: 92px 1fr; gap: 10px; align-items: center; margin: 6px 0; }
+.track { display: flex; align-items: center; gap: 8px; } .fill { height: 18px; background: var(--mark); border-radius: 0 4px 4px 0; }
+.num { font-variant-numeric: tabular-nums; font-weight: 600; }
+dl { display: grid; grid-template-columns: 1fr auto; gap: 5px 14px; margin: 0; } dt { color: var(--dim); } dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+table { width: 100%; border-collapse: collapse; } th { text-align: left; font-weight: 500; font-size: 14px; color: var(--dim); } th, td { padding: 6px 10px 6px 0; border-top: 1px solid var(--line); vertical-align: middle; } td { overflow-wrap: anywhere; }
+.scroll { overflow-x: auto; } #error { color: var(--bad); } .paused { color: var(--bad); font-weight: 600; }
+@media (max-width: 720px) { .two { grid-template-columns: 1fr; } }
+</style>
+<header><h1>AI agents</h1><p class="dim small">What each agent achieved. Only you can see this page.</p></header>
+<main><p id="error" role="alert"></p><div id="apps"></div></main>
+<script src="/panel.js"></script>
+</html>
