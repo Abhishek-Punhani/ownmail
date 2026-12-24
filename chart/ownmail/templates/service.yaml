@@ -1,0 +1,40 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "ownmail.name" . }}
+  labels: {{- include "ownmail.labels" . | nindent 4 }}
+  {{- with .Values.service.annotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.service.type }}
+  {{- with .Values.service.loadBalancerIP }}
+  loadBalancerIP: {{ . | quote }}
+  {{- end }}
+  {{- if ne .Values.service.type "ClusterIP" }}
+  # Without this, every sender seems to have the address of the cluster, and the SPF check
+  # would judge the wrong computer.
+  externalTrafficPolicy: Local
+  {{- end }}
+  # Mail server and gate share this address: each port finds the pod that has it.
+  selector: {{- include "ownmail.select" . | nindent 4 }}
+  ports:
+    - {name: smtp, port: 25, targetPort: smtp}
+    - {name: submissions, port: 465, targetPort: submissions}
+    - {name: imaps, port: 993, targetPort: imaps}
+    {{- if .Values.web.enabled }}
+    - {name: https, port: 443, targetPort: https}
+    {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "ownmail.name" . }}-pod
+  labels: {{- include "ownmail.labels" . | nindent 4 }}
+spec:
+  clusterIP: None
+  selector:
+    {{- include "ownmail.select" . | nindent 4 }}
+    app.kubernetes.io/component: mail
+  ports:
+    - {name: smtp, port: 2525}
