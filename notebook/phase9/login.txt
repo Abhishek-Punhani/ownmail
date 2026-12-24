@@ -1,0 +1,7 @@
+	for i := range l {
+		d := &l[i]
+		secret, err := g.Open(nil, nil, d.Locked, []byte(user+"/"+d.ID))
+		if err != nil {
+			continue
+		}
+		v, err := vault.View(user, secret)

@@ -1,0 +1,7 @@
+		bad := to == spool.Spam && (from == "" || from == spool.Suspicious || from == "archive")
+		if good := from == spool.Spam && (to == "" || to == "archive"); bad || good {
+			if err := b.sift.Teach(b.v, b.user, path, bad); err != nil {
+				return 0, nil, nil, err
+			}
+		}
+		// The owner has decided. The filter must not look at this mail once more.

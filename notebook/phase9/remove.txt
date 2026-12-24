@@ -1,0 +1,5 @@
+	for s := range b.live {
+		if s.User == user && s.ID == id {
+			s.end()
+		}
+	}

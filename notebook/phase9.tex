@@ -1,0 +1,97 @@
+\chapter{Phase 9: phones and laptops}
+
+\section{What was built}
+\begin{itemize}[nosep]
+\item \textbf{A key for each mailbox} (\code{internal/vault/box.go}).
+\item \textbf{A password for each device} (\code{internal/device}), with a list and remote sign-out.
+\item \textbf{An IMAP server} (\code{internal/imap}), so that ordinary mail apps can read.
+\item \textbf{A second SMTP door} (\code{internal/smtp/submit.go}), so that they can send.
+\end{itemize}
+
+\section{The concepts}
+\subsection{One master key was too much}
+Until now, one key opened every mailbox. A phone that got it could read the mail of everybody. Now each mailbox has its own key pair. The server gives a signed-in phone a \emph{view}: a vault that knows one private key. If the code of the IMAP server has a mistake, there is still no key for other mailboxes in that conversation.
+
+\subsection{A password that is not compared}
+Many systems store a scrambled password and compare. We store no password at all. The password is turned into a key, and that key unlocks a copy of the mailbox key. A wrong password unlocks nothing. This is why \textbf{signing out} is simple and strong: we delete that one copy. The password then opens nothing.
+
+\subsection{Slow and fast scrambling}
+In phase 4, the passphrase went through Argon2id, which is slow on purpose, because people choose passwords that can be guessed. A device password is made by the server from 120 random bits. Nobody can try $2^{120}$ possibilities, so a fast function (HKDF) is enough, and a stranger cannot keep the server busy with wrong passwords.
+
+\subsection{How IMAP thinks}
+SMTP hands a letter over and forgets it. IMAP is a long conversation about a folder that stays on the server. Two kinds of numbers matter:
+\begin{itemize}[nosep]
+\item The \textbf{position} (1, 2, 3) changes when a mail is deleted.
+\item The \textbf{UID} never changes and is never used again. A phone remembers ``I know everything up to 512'' and asks only for the rest.
+\end{itemize}
+If the server ever loses its UIDs, it must say so with a new \code{UIDVALIDITY}. Otherwise a phone would show the wrong mail for a number.
+
+\textbf{IDLE} is waiting: the phone stays connected and the server speaks when something happens.
+
+\section{How it is implemented}
+\subsection{Where the mailbox key comes from}
+\gocode{phase9/derive.txt}{box.go}
+It is calculated from the vault's key and the name of the mailbox. So there is no further secret to keep, and your recovery key still brings back everything. The way back does not work: a mailbox key does not tell the master key.
+
+\subsection{Signing in}
+\gocode{phase9/login.txt}{device.go}
+\code{d.Locked} is the locked copy. The name of the mailbox is tied to it, so a copy that is moved into the file of another mailbox does not open there.
+
+\subsection{Signing out from far away}
+\gocode{phase9/remove.txt}{device.go}
+First the copy is deleted from the disk, then the running connections are cut. Commands that the phone had already sent are not carried out.
+
+\subsection{The files are the truth}
+\gocode{phase9/index.txt}{box.go}
+The index holds the numbers and marks such as ``read''. It is compared with the files each time, because mail arrives without the index knowing. A damaged index costs you the marks, never a mail.
+
+\subsection{Moving means teaching}
+\gocode{phase9/teach.txt}{box.go}
+Moving a mail out of Spam makes an exception for that sender, as \code{ownmail learn good} does. Moving one into Spam teaches the filter. Deleting spam does neither, and a \emph{suspicious} mail never makes an exception, because its sender may be forged.
+
+\section{Edge cases}
+\begin{longtable}{@{}L{58mm}L{92mm}@{}}
+\toprule Case & What happens and why\\\midrule\endhead
+Vault closed after a restart & Phones still read and new mail still arrives: each brings its own key. Sending waits, because the seal (DKIM) needs the vault\\
+Crash while a mail is moved & The new name is made before the old one goes. A copy can be left over, a mail cannot be lost\\
+Phone uploads ``X-Ownmail-Sender: verified'' & The line is removed, as at the front door\\
+Phone writes as somebody else & Refused. A stolen phone can only write as its owner, to 500 recipients a day\\
+Hidden recipients (Bcc) & The line is removed before sending\\
+The phone does not hear our ``250'' and sends again & The same text is sent once\\
+A sent mail fails for good & A notice comes to the inbox\\
+A web page makes a browser call the IMAP port & The browser offers ``http/1.1'' as the language and the encryption fails\\
+Somebody exchanges a public key on the disk & Noticed and repaired at the next opening, with a warning in the log\\
+\bottomrule
+\end{longtable}
+
+\section{How it was attacked}
+\begin{longtable}{@{}L{48mm}L{98mm}@{}}
+\toprule Test & How it works, and the result\\\midrule\endhead
+Two devices & Python's mail library plays phone and laptop on one mailbox: read marks, moves, drafts and new mail showed up on the other\\
+Remote sign-out & The phone waits in IDLE, then it is removed. It was cut off in under a second and could not come back. The laptop kept working\\
+Foreign mailbox & The phone's password on another mailbox, and folder names such as \code{../me}: refused\\
+Killed 33 times & Two devices uploaded and moved mail. 724 uploads were confirmed and all 724 were found, none twice. The vault stayed closed all the time\\
+Random input & 4.5 million changed mails and commands: no crash, and no mail could break out of its place in an answer\\
+Stolen disk & Every file searched for words, addresses and passwords: only the names of the devices are readable\\
+10\,000 mails & The folder opens in about 0.06 seconds\\
+\bottomrule
+\end{longtable}
+
+\begin{limit}{Not tested yet}
+No real phone, Apple Mail, Outlook or Thunderbird has connected. Apps differ in small ways, so expect surprises. Folders are fixed: apps cannot make their own.
+\end{limit}
+\begin{limit}{What it cannot do}
+A signed-out phone keeps the mail that it has already downloaded. And while the vault is open, whoever runs the server can still read every mailbox.
+\end{limit}
+
+\section{Check yourself}
+\begin{enumerate}[nosep]
+\item The server restarts at night and nobody opens the vault. Why can your phone still read new mail?
+\item Why must a UID never be used again?
+\end{enumerate}
+\begin{idea}{Answers}
+\begin{enumerate}[nosep]
+\item New mail is locked with the mailbox's public key, which needs no secret. The phone's password unlocks the private key of that mailbox.
+\item The phone would believe that it knows the new mail already and show the old one.
+\end{enumerate}
+\end{idea}

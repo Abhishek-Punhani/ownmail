@@ -1,0 +1,6 @@
+	// The 1 is a number for later: a second key for the same mailbox would get a 2.
+	seed, err := hkdf.Key(sha256.New, secret, nil, "ownmail mailbox 1/"+user, 32)
+	if err != nil {
+		return nil, err
+	}
+	k, err := kem().NewPrivateKey(seed)

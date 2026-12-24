@@ -1,0 +1,12 @@
+	x.Mail = slices.DeleteFunc(x.Mail, func(m Mail) bool { _, ok := have[m.ID]; return !ok })
+	changed := len(x.Mail) != n || len(d) == 0
+	for i := range x.Mail {
+		x.Mail[i].size = have[x.Mail[i].ID]
+		delete(have, x.Mail[i].ID)
+	}
+	for _, id := range order {
+		if size, ok := have[id]; ok {
+			x.add(Mail{ID: id, size: size})
+			changed = true
+		}
+	}
