@@ -1,0 +1,12 @@
+{
+  "name": "ownmail",
+  "version": "0.1.0",
+  "description": "Send mail through your own ownmail server",
+  "type": "module",
+  "exports": { "types": "./index.d.ts", "default": "./index.js" },
+  "types": "./index.d.ts",
+  "files": ["index.js", "index.d.ts"],
+  "scripts": { "test": "node --test" },
+  "engines": { "node": ">=18" },
+  "private": true
+}
