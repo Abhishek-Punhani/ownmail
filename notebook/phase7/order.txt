@@ -1,0 +1,11 @@
+switch {
+case away.MatchString(subject + "\n" + text):
+  return Away
+case stop.MatchString(text):
+  return Stop
+case no.MatchString(text):
+  return No
+case lead.MatchString(text):
+  return Lead
+}
+return Other

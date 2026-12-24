@@ -1,0 +1,73 @@
+\chapter{Phase 7: what did the agent achieve?}
+
+\section{What was built}
+A page that shows for each AI app what became of its replies: written, approved, delivered, answered, leads, won. The code is in \code{internal/agents}. \code{ownmail dashboard} gives you a link to it.
+
+\section{The concepts}
+\subsection{How a reply finds its question}
+Every mail has a \code{Message-ID}. When you answer, your mail program copies it into the lines \code{In-Reply-To} and \code{References}. That is how mail programs build conversations, and how we count answers. Our numbers contain 80 random bits. So nobody can fake an answer to a mail that they never received.
+
+\subsection{A funnel}
+Of six drafts, four are approved, three answered, one becomes a sale. Showing the steps below each other shows where people are lost.
+
+\subsection{Measured, judged, typed in}
+\begin{itemize}[nosep]
+\item \textbf{Measured:} sent, delivered, answered.
+\item \textbf{Judged by rules:} whether an answer is interested. You can correct it.
+\item \textbf{Typed in by you:} the worth of a sale, and the cost. An email does not know who paid. So the profit is an estimate.
+\end{itemize}
+``Delivered'' means that the other server took the mail. Whether it went to spam there, nobody tells us. ``Opened'' is missing on purpose: many mail programs load pictures by themselves.
+
+\section{How it is implemented}
+\subsection{What an answer means}
+\gocode{phase7/order.txt}{agents.go: the order matters}
+Only the person's own words count, not our text quoted below. ``Interesting, but stop writing to me'' is a \emph{stop}.
+
+\subsection{Stop means stop}
+\gocode{phase7/block.txt}{agents.go}
+The address goes on the blocked list, and no app or program can write to it again. If the rule was wrong, you correct the meaning and the block ends.
+
+\subsection{A page only for you}
+Every website you visit can try to talk to programs on your computer. So the page needs a link that works once, within a minute. It is exchanged for a \emph{cookie} that scripts cannot read and other websites cannot use. Changes also need the right origin.
+
+\section{Edge cases}
+\begin{longtable}{@{}L{58mm}L{92mm}@{}}
+\toprule Case & What happens and why\\\midrule\endhead
+One person answers twice & One conversation, one lead\\
+Out of office & Shown, but not counted as an answer\\
+Somebody else writes ``unsubscribe'' to our number & Counted, but it blocks nobody\\
+Answer in the spam folder & Counted, too\\
+App is paused & Refused from the next request on\\
+\bottomrule
+\end{longtable}
+
+\section{How it was attacked}
+A full story was played with the real program: six people write, the app drafts six replies, four are approved, four people answer, and a stranger sends two forged answers. The numbers were compared with what had really happened. The forged answer with an invented number was not counted.
+\begin{longtable}{@{}L{70mm}L{70mm}@{}}
+\toprule Attack on the page & Result\\\midrule\endhead
+Same link twice & Refused\\
+No cookie, or a wrong one & Refused\\
+Request under another website's name (DNS rebinding) & Refused\\
+Request from another website, or from a form & Refused\\
+Vault closed & No numbers shown\\
+\bottomrule
+\end{longtable}
+
+\begin{limit}{Limits}
+The rules for the meaning know English, and little German. They are lists of words, not a trained model, and were tested with 12 sentences only. Correct them where they are wrong.
+\end{limit}
+
+\section{Mistakes made on the way}
+Ann wrote two answers and became two leads. The mistake was found by comparing the page with the story.
+
+\section{Check yourself}
+\begin{enumerate}[nosep]
+\item Why can a stranger not invent leads?
+\item Why is the profit only an estimate?
+\end{enumerate}
+\begin{idea}{Answers}
+\begin{enumerate}[nosep]
+\item They would have to guess a random number from a mail that they never saw.
+\item You type in worth and cost, and other reasons may have led to the sale.
+\end{enumerate}
+\end{idea}

@@ -1,0 +1,4 @@
+// Only the person who got the mail can end it for this address.
+if !n.Freed[mailID] && slices.ContainsFunc(to.Rcpts, func(x outbox.Rcpt) bool { return strings.EqualFold(x.To, s.from) }) {
+  stopped = append(stopped, strings.ToLower(s.from))
+}
