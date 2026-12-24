@@ -1,0 +1,16 @@
+switch {
+case err == nil:
+  r.State, r.How, r.Why, r.Done, r.Next = Sent, how, "", now, time.Time{}
+case permanent(err) || now.Sub(i.Created) > giveUp:
+  r.State, r.Why, r.Done, r.Next = Failed, err.Error(), now, time.Time{}
+  var no *Refused
+  // "No such person" (5.1.x). Writing there again and again is what spammers do.
+  if errors.As(err, &no) && no.AtTo && strings.HasPrefix(no.Text, "5.1.") {
+    if err := q.block(r.To); err != nil && err != vault.ErrClosed {
+      slog.Error("cannot block an address", "why", err)
+    }
+  }
+default:
+  r.Why = err.Error()
+  r.Next = now.Add(pauses[min(r.Tries-1, len(pauses)-1)])
+}

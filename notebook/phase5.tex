@@ -1,0 +1,109 @@
+\chapter{Phase 5: sending}
+
+\section{What was built}
+The server can now send mail, for you and for your programs.
+\begin{center}
+\begin{tabular}{@{}L{56mm}L{90mm}@{}}
+\toprule File & Job\\\midrule
+\code{internal/outbox/compose.go} & Writes a correct email from text, HTML and files\\
+\code{internal/auth/sign.go} & Seals it with DKIM\\
+\code{internal/outbox/queue.go} & Keeps it until it is delivered or given up\\
+\code{internal/outbox/client.go} & Speaks SMTP from the other side\\
+\code{proto/ownmail/v1/mail.proto} & The contract for programs\\
+\code{internal/api}, \code{internal/access} & The API and its keys\\
+\code{internal/sandbox} & The test server, \code{ownmail dev}\\
+\code{sdk/node}, \code{sdk/python} & Libraries, like Nodemailer\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\section{The concepts}
+\subsection{Sending is receiving from the other side}
+Our server looks up the \emph{MX} record of \code{gmail.com} in DNS, the phone book of the internet. It gives the names of Gmail's mail servers. Then we connect to port 25 and hold the same conversation as in phase 1, but now we are the visitor.
+
+\subsection{Not now, or never}
+An answer that starts with 4 means ``try later'', and one that starts with 5 means ``never''. Many servers say ``later'' to every stranger on purpose, because spammers do not come back. So a real mail server needs a \textbf{queue}: a list on the disk that survives crashes, with growing pauses between the tries.
+
+\subsection{At least once, or at most once}
+Imagine that the other server took the mail, and our power fails before we write that down. After the restart, we do not know whether it arrived. There are only two choices: send again (perhaps twice), or not (perhaps never). \emph{Exactly once} is impossible between two computers. Mail servers choose \textbf{at least once}. Both copies carry the same \code{Message-ID}, and some mail programs then show only one.
+
+\subsection{Idempotency}
+The same problem exists between your program and our API: the answer can get lost. So each request carries a number of its own. When a number comes a second time, the server gives the old answer and does not send again. The libraries do this by themselves.
+
+\subsection{Reputation}
+A correct mail can still land in spam, because the receiver does not know your address yet. SPF, DKIM and DMARC prove who you are, not that you are nice. Trust grows with time. Many home networks and cloud companies also block port 25. Then a \emph{relay}, a service with a good name, can deliver for us (\code{-relay}).
+
+\subsection{A contract instead of a description}
+\textbf{Protobuf} describes messages and calls in one file. Tools make code for many languages from it, and check that a change does not break old programs. Our server speaks \emph{gRPC} (compact, for large systems) and \emph{Connect} (the same contract as ordinary web requests with JSON), so a library needs no extra packages.
+
+\section{How it is implemented}
+\subsection{Three files for one mail}
+The locked message, a mark that says ``not finished'', and the locked state. The state is written last. A mail exists once it is there, and only then does your program hear ``accepted''.
+\gocode{phase5/pauses.txt}{queue.go}
+\gocode{phase5/result.txt}{queue.go: what follows from an answer}
+After ``no such person'' the address is blocked. Writing to dead addresses again and again is what spammers do, and receivers count it.
+
+\subsection{Strangers choose where we connect}
+Anybody can publish ``my mail server is 127.0.0.1''. Then we would talk to programs inside our own network. This attack is called SSRF.
+\gocode{phase5/inside.txt}{client.go}
+The address that was checked is the one we connect to. If we looked up the name again, the answer could have changed in between.
+
+\subsection{The contract}
+\gocode{phase5/proto.txt}{mail.proto}
+
+\subsection{Testing without sending}
+\code{ownmail dev} is a server on your own computer. It speaks the real contract and checks with the real code, but it keeps the mail in memory and connects to nobody. A page in the browser shows what was caught. In automated tests, \code{Sandbox.waitFor()} waits for a mail. The addresses \code{fail@simulate.test} and \code{wait@simulate.test} play trouble, so that you can test that, too.
+
+There are three levels: \code{ownmail dev} (no key), a \emph{test key} on the real server (written and signed, never sent), and a \emph{live key}.
+
+\section{Edge cases}
+\begin{longtable}{@{}L{58mm}L{92mm}@{}}
+\toprule Case & What happens and why\\\midrule\endhead
+Line break in a subject or name & Refused. It could add hidden lines such as \code{Bcc:}\\
+Domain says it takes no mail (null MX) & Given up at once\\
+One of two servers fails & The next one is tried\\
+Vault closed & Nothing is sent, because the seal's key and the mail are locked. It goes on after opening\\
+Vault closed and opened while a mail is on its way & The result is written to the newest copy\\
+Key used for a foreign sender address & Refused\\
+Another key's mail & ``There is no such mail'', the same as for a wrong number\\
+Typing mistake in a field name & An error, not a mail with a missing subject\\
+Sending not switched on & Refused. Only \code{-send} or \code{-relay} lets mail out\\
+API on an outside address without a certificate & The server does not start\\
+\bottomrule
+\end{longtable}
+
+\section{How it was attacked}
+\begin{longtable}{@{}L{46mm}L{42mm}L{58mm}@{}}
+\toprule Attack & Result & How the test works\\\midrule\endhead
+Server killed 24 times while programs send & 320 accepted, 320 arrived, 22 of them twice & Six programs send to our own domain. At the end, the inbox is compared with the list of accepted mails\\
+Answer lost on the way to the program & One mail & A server between them passes the request on and cuts the line\\
+Hostile mail servers & No crash, no endless wait & Fake servers send endless lines, wrong codes or nothing\\
+Names that point inside & Refused & DNS answers with private addresses of all kinds\\
+Stolen disk & 0 readable words in 640 files & After the crashes, all files are searched\\
+A website reads the test inbox & Refused & Requests with a foreign \code{Host} or \code{Origin}\\
+\bottomrule
+\end{longtable}
+
+\begin{limit}{Not tested yet}
+No mail has gone to the real internet. Whether Gmail and Outlook take it shows only with a real domain and a real server address.
+\end{limit}
+
+\section{Mistakes made on the way}
+\begin{enumerate}[nosep]
+\item Closing and opening the vault during a delivery could make the server forget that it had sent a mail.
+\item The queue started only two mails a second. In the first crash test, 150 mails seemed lost, but they were waiting.
+\end{enumerate}
+
+\section{Check yourself}
+\begin{enumerate}[nosep]
+\item Why can a mail arrive twice, and why do we accept that?
+\item Why does the server not try again after a 5xx answer?
+\item What is the difference between a test key and \code{ownmail dev}?
+\end{enumerate}
+\begin{idea}{Answers}
+\begin{enumerate}[nosep]
+\item After a crash we cannot know whether the last try worked. Twice is better than never.
+\item It means ``never''. Asking again harms our reputation.
+\item The test key uses the real server with its rules and limits. \code{ownmail dev} needs no server, key or network.
+\end{enumerate}
+\end{idea}

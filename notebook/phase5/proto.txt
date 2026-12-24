@@ -1,0 +1,8 @@
+service MailService {
+  // Send returns once the mail is safely stored. Delivery happens afterwards.
+  rpc Send(SendRequest) returns (SendResponse);
+  // Get tells what happened to a mail that the same key sent.
+  rpc Get(GetRequest) returns (GetResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+}

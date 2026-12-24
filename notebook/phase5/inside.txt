@@ -1,0 +1,12 @@
+func Inside(ip netip.Addr) bool {
+  ip = ip.Unmap().WithZone("")
+  if !ip.IsGlobalUnicast() || ip.IsPrivate() {
+    return true
+  }
+  for _, p := range insiders {
+    if p.Contains(ip) {
+      return true
+    }
+  }
+  return false
+}
