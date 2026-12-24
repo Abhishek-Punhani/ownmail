@@ -1,0 +1,8 @@
+      n := x.name(t)
+      if !have[n] {
+        if _, err := b.do(ctx, "PUT", blobs+n, nil, x.lock.Seal(nil, nil, t, []byte("blob/"+n))); err != nil {
+          return "", err
+        }
+        have[n] = true
+        sent++
+      }

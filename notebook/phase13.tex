@@ -1,0 +1,81 @@
+\chapter{Phases 8 and 12 to 15: the connectors}
+
+\section{What was built}
+\begin{itemize}[nosep]
+\item \textbf{Alerts and security logs} (\code{internal/hooks}): Teams, PagerDuty, Splunk and Elastic, besides Slack and signed webhooks. New events tell about the vault, devices, AI apps and refused sign-ins.
+\item \textbf{Company sign-in} (\code{internal/sso}): Okta, Entra, Google and Keycloak, by one standard, OpenID Connect.
+\item \textbf{Locked backup and restore} (\code{internal/backup}): Amazon S3 and Google Cloud Storage.
+\item \textbf{Import} (\code{ownmail import}): the \code{.mbox} file of Google Takeout, and \code{.eml} files.
+\item \textbf{Kubernetes}: port 443 for the mailbox, certificates by cert-manager, network rules, and a vault that can open by itself.
+\end{itemize}
+
+\section{The concepts}
+\subsection{Signing in somewhere else}
+With OpenID Connect you type your password only at your company's service. It sends you back with a \textbf{code}. Our server exchanges the code for a signed note: ``this is person 00u1abc''. We check the signature with the service's public key.
+
+Three random numbers protect the way: \textbf{state} proves that the same browser comes back, \textbf{nonce} ties the note to this one sign-in, and the \textbf{PKCE verifier} makes a stolen code useless.
+
+\subsection{A number, not an address}
+The note may also hold an e-mail address. We ignore it. At some services people can change that field, and then ``I am the boss'' would open the boss's mailbox. The owner links a fixed number to a mailbox instead.
+
+\subsection{Names made from content}
+In the backup each piece is named by a keyed fingerprint of its content. The same content gives the same name, so the second backup uploads only what is new. The key matters: with a plain fingerprint, the storage company could test whether you own a certain file.
+
+\section{How it is implemented}
+\subsection{Reading the note}
+\gocode{phase13/verify.txt}{sso.go}
+Before this, only one kind of signature is accepted. A classic mistake is to let the note choose. It then says ``not signed'', and the server believes it.
+
+\subsection{One piece of the backup}
+\gocode{phase13/blob.txt}{backup.go}
+The name goes into the lock, too. So the storage company cannot swap two pieces. The list of all pieces is written last: a broken backup simply does not exist.
+
+\section{Edge cases}
+\begin{longtable}{@{}L{58mm}L{92mm}@{}}
+\toprule Case & What happens and why\\\midrule\endhead
+Company sign-in, closed vault & It does not work. There is no password that could unlock a key. Device passwords still work\\
+Somebody leaves the company & Sessions by company sign-in end after 8 hours. \code{ownmail sso unlink} ends them at once. Their device passwords must be removed, too\\
+Thousands of wrong passwords & One alert a minute, so that a stranger cannot push out the important ones\\
+Alert contents & Counts, names of devices and mailboxes, never what a mail says\\
+A mail moves during the backup & We look again until nothing is new\\
+Mail that waits to be sent & Not in the backup. After a restore it would go out twice\\
+Broken restore & The folder gets the name \code{.unfinished}, so that nobody takes half a mailbox for a whole one\\
+Imported mail with our own seal lines & They are removed. Old mail cannot claim to be ``verified''\\
+Import twice & Nothing comes twice, because the name comes from the content\\
+Import and the spam filter & It learns nothing from old mail. The decisions of another system are not yours\\
+\bottomrule
+\end{longtable}
+
+\section{How it was attacked}
+\begin{longtable}{@{}L{48mm}L{98mm}@{}}
+\toprule Test & How it works, and the result\\\midrule\endhead
+Forged sign-in & A fake service sends 11 bad notes: unsigned, foreign key, for another program, expired, used before, and more. All were refused\\
+Stolen code & Another browser, a wrong state, the same answer twice: refused\\
+Evil storage & Pieces were changed, swapped, removed, the list forged, cut, or an old one passed off as new. All 6 were noticed\\
+Curious storage & The whole bucket was searched for words, addresses and folder names. Only the locked vault file is recognisable\\
+Restore & A server was killed and its folder replaced by the backup. Every mail that was confirmed before the backup was there, and the old browser password worked\\
+Killed pods & The pod was killed 7 times while mail arrived, and the vault opened by itself each time. 237 mails were confirmed and all were found\\
+Network rules & A second pod knocked on every port. Then we allowed only port 2525, and the others were blocked. So this cluster really enforces the rules\\
+Amazon's signature & Compared with the example in Amazon's own documentation\\
+\bottomrule
+\end{longtable}
+
+\begin{limit}{Not tested yet}
+Every service was a stand-in on this computer. No real Okta, Entra, Google, Splunk, Elastic, Teams, PagerDuty, S3 or cert-manager was used. Not built: removing people automatically (SCIM), Microsoft Sentinel, live import from Microsoft 365, HubSpot and Stripe.
+
+The storage company can delete your backup or hide the newest one. Switch on versioning there. A backup keeps mail that you deleted later, and it grows, because nothing is ever removed.
+
+If a file opens the vault by itself, everybody who can read that file can open your mail.
+\end{limit}
+
+\section{Check yourself}
+\begin{enumerate}[nosep]
+\item Why does company sign-in need an open vault, while a device password does not?
+\item Why is the list of pieces uploaded last?
+\end{enumerate}
+\begin{idea}{Answers}
+\begin{enumerate}[nosep]
+\item The password itself unlocks a copy of the mailbox key. The company only says who you are, and a statement unlocks nothing.
+\item If the upload breaks before, the older list still describes a complete backup.
+\end{enumerate}
+\end{idea}

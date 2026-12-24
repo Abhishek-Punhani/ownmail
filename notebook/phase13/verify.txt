@@ -1,0 +1,8 @@
+  case c.Iss != set.Issuer:
+    return "", errors.New("the proof is from another service")
+  case !slices.Contains(c.Aud, set.Client) || (len(c.Aud) > 1 || c.Azp != "") && c.Azp != set.Client:
+    return "", errors.New("the proof is for another program")
+  case c.Exp < now-60 || c.Iat > now+300:
+    return "", errors.New("the proof is not valid now; check the clock")
+  case nonce == "" || subtle.ConstantTimeCompare([]byte(c.Nonce), []byte(nonce)) != 1:
+    return "", errors.New("the proof belongs to another sign-in")
