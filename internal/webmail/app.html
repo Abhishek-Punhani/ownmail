@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ownmail</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/app.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<noscript>The mailbox needs JavaScript.</noscript>
+<main id="login" class="login" hidden>
+  <form id="login-form" autocomplete="on">
+    <img src="/icon.svg" alt="" width="44" height="44">
+    <h1>Welcome back</h1>
+    <p>Sign in with the password of this device. Your administrator makes one for you.</p>
+    <label>Address <input id="login-name" name="username" type="email" autocomplete="username" required></label>
+    <label>Device password <input id="login-pass" name="password" type="password" autocomplete="current-password" required></label>
+    <p id="login-error" class="error" role="alert"></p>
+    <button class="main">Sign in</button>
+    <a id="sso" class="other" href="/sso" hidden>Sign in with your company</a>
+  </form>
+</main>
+<div id="app" class="app" hidden>
+  <nav id="nav" aria-label="Mailbox">
+    <div class="brand"><img src="/icon.svg" alt="" width="26" height="26">Ownmail</div>
+    <button id="compose" class="main"></button>
+    <div id="folders"></div>
+    <div id="places"></div>
+    <div class="who"><span id="face" class="face" aria-hidden="true"></span><span id="me"></span><button id="logout" class="icon"></button></div>
+  </nav>
+  <button id="shade" aria-label="Close the menu" tabindex="-1"></button>
+  <section id="list" aria-label="Mail">
+    <div class="bar"><button id="menu" class="icon"></button>
+    <form id="search" role="search"><input id="words" type="search" placeholder="Search this folder" aria-label="Search this folder" maxlength="200"></form></div>
+    <div id="tools" class="tools"></div>
+    <div id="rows"></div>
+    <button id="more" hidden>Show more</button>
+  </section>
+  <article id="view" aria-label="Opened mail" tabindex="-1"></article>
+  <section id="room" aria-label="Settings" tabindex="-1" hidden></section>
+</div>
+<dialog id="editor" aria-labelledby="editor-title">
+  <form id="editor-form">
+    <h2 id="editor-title">New mail</h2>
+    <label id="from-line">From <select id="from"></select></label>
+    <label>To <input id="to" autocomplete="off" required></label>
+    <div class="two"><label>Cc <input id="cc" autocomplete="off"></label>
+    <label>Bcc <input id="bcc" autocomplete="off"></label></div>
+    <label>Subject <input id="subject" maxlength="900"></label>
+    <label>Text <textarea id="text" rows="11"></textarea></label>
+    <label>Files <input id="files" type="file" multiple></label>
+    <p id="editor-error" class="error" role="alert"></p>
+    <div class="foot"><button type="button" id="discard">Discard</button><button class="main" id="send">Send</button></div>
+  </form>
+</dialog>
+<dialog id="form" aria-labelledby="form-title"></dialog>
+<div id="toast" role="status" hidden></div>
+</body>
+</html>
