@@ -1,0 +1,122 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ include "ownmail.name" . }}
+  labels: {{- include "ownmail.labels" . | nindent 4 }}
+spec:
+  replicas: 1 # never more: mail lies in files, and two writers would damage them
+  serviceName: {{ include "ownmail.name" . }}-pod
+  selector:
+    matchLabels:
+      {{- include "ownmail.select" . | nindent 6 }}
+      app.kubernetes.io/component: mail
+  template:
+    metadata:
+      labels:
+        {{- include "ownmail.labels" . | nindent 8 }}
+        app.kubernetes.io/component: mail
+    spec:
+      automountServiceAccountToken: false # the server has no business with the cluster
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: ownmail
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - serve
+            - -wait
+            - -dir=/data
+            - -listen=:2525
+            - -imap=:2993
+            - -submit=:2465
+            - -web={{ if .Values.web.enabled }}:2582{{ end }}
+            {{- if and .Values.web.enabled .Values.gate.enabled }}
+            - -web-gate=/link
+            {{- end }}
+            {{- if .Values.unlock.secret }}
+            - -passphrase-file=/unlock/passphrase
+            {{- end }}
+            {{- if include "ownmail.tls" . }}
+            - -cert=/tls/tls.crt
+            - -key=/tls/tls.key
+            {{- end }}
+            {{- range .Values.extraArgs }}
+            - {{ . | quote }}
+            {{- end }}
+          {{- with .Values.env }}
+          env: {{- toYaml . | nindent 12 }}
+          {{- end }}
+          ports:
+            - {name: smtp, containerPort: 2525}
+            - {name: imaps, containerPort: 2993}
+            - {name: submissions, containerPort: 2465}
+            {{- if .Values.web.enabled }}
+            - {name: {{ if .Values.gate.enabled }}web{{ else }}https{{ end }}, containerPort: 2582}
+            {{- end }}
+          # No liveness check on purpose: before the setup nothing listens, and a restart
+          # would close the vault. If the program crashes, Kubernetes starts it again anyway.
+          readinessProbe:
+            tcpSocket: {port: smtp}
+            periodSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: tmp, mountPath: /tmp}
+            {{- if and .Values.web.enabled .Values.gate.enabled }}
+            - {name: link, mountPath: /link, readOnly: true}
+            {{- end }}
+            {{- if include "ownmail.tls" . }}
+            - {name: tls, mountPath: /tls, readOnly: true}
+            {{- end }}
+            {{- if .Values.unlock.secret }}
+            - {name: unlock, mountPath: /unlock, readOnly: true}
+            {{- end }}
+      volumes:
+        - name: tmp
+          emptyDir: {medium: Memory, sizeLimit: 16Mi}
+        {{- if and .Values.web.enabled .Values.gate.enabled }}
+        - name: link
+          secret: {secretName: {{ if .Values.gate.linkSecrets }}{{ .Values.gate.linkSecrets.core }}{{ else }}{{ include "ownmail.name" . }}-link-core{{ end }}, defaultMode: 0440}
+        {{- end }}
+        {{- if include "ownmail.tls" . }}
+        - name: tls
+          secret: {secretName: {{ include "ownmail.tls" . }}, defaultMode: 0440}
+        {{- end }}
+        {{- if .Values.unlock.secret }}
+        - name: unlock
+          secret:
+            secretName: {{ .Values.unlock.secret }}
+            defaultMode: 0440
+            items: [{key: {{ .Values.unlock.key }}, path: passphrase}]
+        {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity: {{- toYaml . | nindent 8 }}
+      {{- end }}
+  volumeClaimTemplates: # "helm uninstall" keeps this disk, and with it your mail
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        {{- with .Values.storage.className }}
+        storageClassName: {{ . | quote }}
+        {{- end }}
+        resources:
+          requests: {storage: {{ .Values.storage.size }}}

@@ -1,0 +1,62 @@
+# Domain, mailboxes, sending and DNS are not set here. "ownmail setup" asks for them once.
+image:
+  repository: ownmail
+  tag: ""              # empty: the version of the chart's app
+  pullPolicy: IfNotPresent
+
+storage:
+  size: 10Gi
+  className: ""        # empty: the default of the cluster
+
+service:
+  type: LoadBalancer   # needs a public IPv4 address; port 25 must be reachable
+  loadBalancerIP: ""
+  annotations: {}
+
+# The mailbox for browsers, at https://<server name>/ on the same address as the mail ports.
+web:
+  enabled: true
+
+# A login in front of the mailbox page, in a container of its own without mail or keys. Make a
+# pass for each person with "ownmail pass add NAME".
+gate:
+  enabled: true
+  runtimeClassName: "" # a stronger wall than a normal container, such as gvisor or kata, if your cluster has one
+  linkSecrets: {}      # {core: NAME, gate: NAME}: your own secrets from "ownmail gate pair". Needed with tools
+                       # that only render the chart, such as Argo CD: they would make new keys each time
+  resources:
+    requests: {cpu: 10m, memory: 32Mi}
+    limits: {memory: 256Mi}
+
+# Lets cert-manager (which must be installed) make and renew the certificate.
+certManager:
+  issuer: ""           # the name of an Issuer or ClusterIssuer; empty: off
+  kind: ClusterIssuer
+  host: ""             # the server's name, such as mail.example.com
+
+# Opens the vault by itself after a restart, with a passphrase from a secret. This is a trade:
+# everybody who can read secrets in this namespace can then open the mail. Empty: off.
+unlock:
+  secret: ""
+  key: passphrase
+
+# Allows only the mail and web ports in, and only DNS, mail and https out. It works only if
+# the network of the cluster enforces such rules.
+networkPolicy:
+  enabled: true
+  extraEgressPorts: [] # for example 4318, for an OpenTelemetry collector inside the cluster
+
+# The name of a secret of the type kubernetes.io/tls for the server's name, for example from
+# cert-manager. Empty: a temporary certificate, which phones do not trust.
+tlsSecret: ""
+
+# More flags for "ownmail serve", such as ["-log", "json"].
+extraArgs: ["-log", "json"]
+env: []                # for example OTEL_EXPORTER_OTLP_ENDPOINT
+
+resources:
+  requests: {cpu: 50m, memory: 128Mi}
+  limits: {memory: 1Gi}   # opening the vault needs 64 MB, and large mails are held in memory
+nodeSelector: {}
+tolerations: []
+affinity: {}
