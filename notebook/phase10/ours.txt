@@ -1,0 +1,2 @@
+  kind, _, _ := strings.Cut(r.Header.Get("Content-Type"), ";")
+  return kind == "application/json" && strings.EqualFold(r.Header.Get("Origin"), scheme+r.Host)

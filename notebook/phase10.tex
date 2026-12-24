@@ -1,0 +1,76 @@
+\chapter{Phase 10, first part: the mailbox in a browser}
+
+\section{What was built}
+\begin{itemize}[nosep]
+\item \textbf{The mailbox page} (\code{internal/webmail}): folders, reading, search, writing, files, moving with undo, devices, and approving what AI apps wrote. It works on a phone, too.
+\item \textbf{A landing page} (\code{docs}): plain files that load nothing from other companies.
+\end{itemize}
+Not built yet: summaries, questions about your mail, and a fast search index.
+
+\section{The concepts}
+\subsection{A mail is a stranger's web page}
+Most mails are written in HTML, the language of web pages. A page can run programs. If your mailbox page showed the HTML of a stranger as it is, their program could read all your mail. This attack is called \textbf{XSS} (cross-site scripting).
+
+Most mail services clean the HTML and then show it. Cleaning is hard, and mistakes are found every year. We choose the simple way: the server turns every mail into text, and only text leaves it. The price is that newsletters look plain.
+
+\subsection{Three walls, not one}
+\begin{enumerate}[nosep]
+\item The server sends text only.
+\item The page puts it in place \emph{as text}, never as HTML.
+\item The browser gets strict orders (\textbf{CSP}, Content Security Policy): run only our own script, load nothing from elsewhere, and refuse to turn any text into HTML.
+\end{enumerate}
+If one wall has a hole, the next one still stands.
+
+\subsection{Your browser obeys every website}
+You are signed in to your mailbox, and in another tab you open a bad website. It can tell your browser: ``send this request to the mailbox''. The browser adds your cookie by itself. This is \textbf{CSRF} (cross-site request forgery). So the mailbox needs a proof that a request comes from its own page.
+
+\section{How it is implemented}
+\subsection{A browser is a device}
+\gocode{phase10/enter.txt}{webmail.go}
+Signing in works as on a phone (chapter 9). The device password unlocks the key of one mailbox. The browser gets only a random cookie, and the key stays in the server's memory. If you remove the device, \code{end} runs and the browser is out at once.
+
+\subsection{Is this request ours?}
+\gocode{phase10/ours.txt}{webmail.go}
+A foreign website cannot send JSON to us without asking first, and it cannot lie about its origin: the browser writes that line. The cookie is also marked so that it does not travel with requests from other sites.
+
+\section{Edge cases}
+\begin{longtable}{@{}L{58mm}L{92mm}@{}}
+\toprule Case & What happens and why\\\midrule\endhead
+Attached web page & It is always saved, never opened, because it would run with the rights of the mailbox\\
+Link that lies & The page shows the true address next to the shown one\\
+Text that people cannot see & Not shown, but the page says that it exists\\
+You press Send, and the connection breaks & Each mail has a number. Sending it again with the same number sends nothing twice\\
+Words that you search for & They travel inside the request, not in the address, because addresses end up in logs\\
+A website gives its name our address & The server answers only to its own name (\textbf{DNS rebinding})\\
+Closed vault & Reading works, sending says why it cannot\\
+No certificate & The page works on this computer only, or with a temporary certificate that browsers warn about\\
+\bottomrule
+\end{longtable}
+
+\section{How it was attacked}
+\begin{longtable}{@{}L{48mm}L{98mm}@{}}
+\toprule Test & How it works, and the result\\\midrule\endhead
+Hostile mail & Scripts in the name, subject, text and an attachment, plus a hidden picture. In a real browser nothing ran, and no request went out\\
+Foreign website & Requests with a foreign origin, no origin, as a form, and under another name. All were refused and changed nothing\\
+Other person & Ann asked for the mail and drafts of ``me'', and tried folder names such as \code{../ann}. She got nothing\\
+Changed draft & The text was exchanged after reading. The approval no longer counted\\
+Guessing & 30 tries at once: only 5 are looked at at the same time, and each costs a second\\
+Signing out & Removing the device ended the open page at once\\
+\bottomrule
+\end{longtable}
+
+\begin{limit}{What it cannot do}
+Whoever controls the server while you are signed in can take the key from its memory. A browser add-on that may read all pages can read your mail as well.
+\end{limit}
+
+\section{Check yourself}
+\begin{enumerate}[nosep]
+\item Why does the server not simply remove \code{<script>} and show the rest?
+\item Why is the cookie alone not enough to prove that a request is yours?
+\end{enumerate}
+\begin{idea}{Answers}
+\begin{enumerate}[nosep]
+\item There are very many ways to run a program in HTML, and new ones keep being found. Text has none.
+\item The browser sends it along even when another website caused the request.
+\end{enumerate}
+\end{idea}

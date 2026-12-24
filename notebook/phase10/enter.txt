@@ -1,0 +1,1 @@
+  d, err := s.enter(w, longest, func(end func()) (*device.Session, error) { return s.Book.Login(q.Name, q.Password, end) })
