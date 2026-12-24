@@ -1,0 +1,8 @@
+// The second recommended setting of RFC 9106: 64 MiB of memory for every guess.
+f := file{Version: 1, Public: priv.PublicKey().Bytes(), Salt: make([]byte, 16), Time: 3, Memory: 64 << 10, Threads: 4}
+rand.Read(f.Salt)
+g, err := f.lock(passphrase)
+if err != nil {
+  return err
+}
+f.Locked = g.Seal(nil, nil, secret, f.bound())

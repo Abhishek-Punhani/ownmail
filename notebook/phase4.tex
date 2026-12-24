@@ -1,0 +1,163 @@
+\chapter{Phase 4: the locked vault}
+
+\section{What was built}
+Until now, stored mail was readable for anyone who got the disk: a thief, a careless backup, the next owner of a rented server. Now everything private is locked before it is stored.
+
+\begin{center}
+\begin{tabular}{@{}L{50mm}L{96mm}@{}}
+\toprule
+File & Job\\\midrule
+\code{internal/vault/vault.go} & Locks and unlocks; passphrase and recovery key\\
+\code{internal/spool/spool.go} & Stores mail locked, one file for each recipient\\
+\code{internal/sift/sift.go} & Your lists are locked, too; judges again after opening\\
+\code{cmd/ownmail/control.go} & Commands for the running server\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\textbf{The decision.} The server may unlock the mail while the vault is open, because search and AI will run on the server. The other choice, where only your own device can unlock, protects better against a hacked server, but would make those impossible.
+
+\section{The concepts}
+
+\subsection{A mailbox on the street}
+Everybody can drop a letter into a mailbox, but only the owner can take it out. \textbf{Public-key encryption} works like that. The \emph{public key} can only lock. The \emph{private key} unlocks. So the server can receive mail at any time, even when it cannot read what it has stored.
+
+\begin{center}
+\begin{tikzpicture}[s/.style={draw=ink,fill=pale,rounded corners=2pt,minimum height=11mm,text width=29mm,align=center,font=\small},>={Stealth},l/.style={font=\scriptsize}]
+\node[s](a)at(0,0){New mail};\node[s](b)at(5.2,0){Locked file on the disk};\node[s](c)at(10.4,0){Readable mail};
+\node[s,fill=warnpale,draw=warn](d)at(5.2,-2.4){Locked private key on the disk};\node[s,fill=ink,text=white](e)at(10.4,-2.4){Private key in memory};
+\draw[->](a)--node[l,above]{public key}(b);\draw[->](b)--(c);\draw[->](d)--node[l,above]{passphrase}(e);\draw[->](e)--node[l,right]{unlocks}(c);
+\end{tikzpicture}
+\end{center}
+
+\subsection{Two kinds of locks together}
+Public-key locks are slow and can only hold a small secret. So each email gets its own fresh random key for a fast lock (AES-256), and only that small key is locked with the public key. The standard for doing this correctly is called HPKE (RFC 9180).
+
+\subsection{Why lattices?}
+Today's usual method, X25519, is safe against normal computers. A large quantum computer could break it. Such a machine does not exist yet, but somebody can copy locked files today and wait. This is called \emph{harvest now, decrypt later}, and mail stays private for decades.
+
+A \textbf{lattice} is a regular grid of points in hundreds of dimensions. If you are given a point that is a little beside the grid, it is very hard to find the nearest grid point, unless you know a secret about the grid. No fast way is known, even for quantum computers. ML-KEM-768 is built on this.
+
+But lattices are younger and less tested. So we use both: the two results are mixed into one key, and an attacker must break \textbf{both}.
+
+\subsection{Locked also means unchanged}
+AES in GCM mode adds a checksum that only the owner of the key can make (an \emph{authentication tag}). If one bit of the file changes, unlocking fails. We also mix in what the file is, for example \code{mail/me/2026...}. A file that is moved to another user or another name no longer opens.
+
+\subsection{Passphrases are weak}
+A random key has so many possibilities that nobody can try them all. A passphrase that a person can remember has far fewer, and a thief can try billions with fast graphics cards. \textbf{Argon2id} makes every try expensive: it needs 64\,MB of memory. You wait a moment once; the thief waits a moment for each guess.
+
+\subsection{Two ways in}
+\begin{itemize}[nosep]
+\item The \textbf{passphrase} unlocks the locked copy of the private key in \code{vault.json}.
+\item The \textbf{recovery key} \emph{is} the private key, written in letters. It works even if \code{vault.json} is lost.
+\end{itemize}
+
+\section{How it is implemented}
+
+\subsection{The private key under the passphrase}
+\gocode{phase4/pass.txt}{vault.go}
+\code{bound()} mixes in the public key and all settings. So an exchanged public key is noticed when you open the vault. Mail that arrived between the exchange and that moment was locked for the attacker, though.
+
+\subsection{Locking in pieces}
+\gocode{phase4/lock.txt}{vault.go: every file starts with a fresh key.}
+An email can be 25\,MB. It is locked in pieces of 64\,KB, so that it never has to be in memory as a whole. The pieces are numbered, so none can be swapped or left out.
+
+\subsection{Noticing a missing end}
+\gocode{phase4/read.txt}{vault.go: the last piece is marked as the last.}
+Without the mark, a file that was cut exactly between two pieces would look complete. A piece is given out only after it was checked.
+
+\subsection{While mail is still arriving}
+A half-received email is already on the disk, too. It is locked with a random key that exists only in memory. After a crash nobody can read it, not even we. That is fine: we had not said 250 yet, so the sender still has it.
+
+\subsection{Where the private key lives}
+Only in the memory of the server. Commands such as \code{inbox} do not get the key. They send their request to the server through a local socket (a connection that never leaves the computer), and the server sends back the text. The socket is in a folder that belongs to your user alone.
+
+\subsection{Mail that comes while the vault is closed}
+Your list of exceptions is private as well, so it is locked. While the vault is closed, the server cannot know your exceptions:
+\gocode{phase4/later.txt}{sift.go}
+Such mail gets a mark. When you open the vault, marked mail is judged once more with your own lists, and moved if necessary.
+
+\subsection{Never write what could not be read}
+\gocode{phase4/never.txt}{sift.go}
+Writing works while the vault is closed, because locking needs no secret. If ``allow'' treated an unreadable list as an empty one, it would replace all your exceptions with a single new one.
+
+\section{Edge cases}
+\begin{longtable}{@{}L{58mm}L{92mm}@{}}
+\toprule Case & What happens and why\\\midrule\endhead
+No vault was made & The server does not start. Storing readable mail must be a choice (\code{-plain})\\
+Readable mail from earlier & Locked when the vault is made. Each file is read back and compared before the old one is replaced\\
+Mail to two people & Two files, each locked for its user\\
+\code{vault create} a second time & Refused; new keys would make old mail unreadable\\
+Passphrase under 12 characters & Refused\\
+Typing mistake in the recovery key & Noticed by a checksum\\
+Recovery key of another vault & Refused, instead of replacing this one\\
+Changed settings in \code{vault.json} & Does not open. Huge values are refused first, or they would use up all memory\\
+Second server for the same folder & Refused before it touches anything\\
+Typing mistake in a command & Only an error text. The command runs inside the server and must never stop it\\
+Program crash & No memory image is written to the disk, because the key would be in it\\
+The log & No longer says who writes to whom\\
+\bottomrule
+\end{longtable}
+
+\section{How it was attacked}
+\begin{longtable}{@{}L{48mm}L{34mm}L{64mm}@{}}
+\toprule Attack & Result & How the test works\\\midrule\endhead
+Stolen disk & 0 readable words in 1,999 files & After 35 crashes, all files are searched for words, addresses and names from the mails\\
+Stolen disk in the middle of an email & 0 readable words & The server is killed after 600\,KB of an endless email\\
+Files changed, cut, swapped or replaced by a readable forgery & All 5 noticed & Done to stored mail, then everything is exported\\
+One changed bit, 300 times & All noticed & At random places of a locked file. Never was wrong text given out\\
+Random files for 20 seconds & None accepted & The fuzzer changes a real locked file\\
+Attacker's public key in \code{vault.json} & Does not open & The passphrase no longer fits the changed file\\
+Server killed 35 times & 987 confirmed, none lost & As in phase 1, now with locked files\\
+Flood & At most 36\,MB of memory & Four endless emails at once\\
+\bottomrule
+\end{longtable}
+
+\begin{limit}{What this does not prove}
+These tests check \emph{our use} of the locks. That the locks themselves are strong rests on the published standards and on Go's cryptography. Nobody outside of this project has reviewed our part yet.
+\end{limit}
+
+\section{What the vault cannot do}
+\begin{itemize}[nosep]
+\item \textbf{A hacked server.} Whoever controls it while the vault is open can read the mail or take the key. Even while it is closed, they can read new mail as it arrives, or change the program and wait for your passphrase.
+\item \textbf{The provider's view.} A company that runs the machine can look into its memory.
+\item \textbf{Other people's mail.} One vault holds all mailboxes. Whoever runs the server could read all of them. Tell your users.
+\item \textbf{What can still be seen.} Names of mailboxes, and the number, size, time and folder of messages.
+\item \textbf{Forged files.} The public key is public. Somebody who can write to the disk can add a new locked file, or put back an old version of a list. Locked does not mean signed.
+\item \textbf{Memory on the disk.} The system can move memory to the disk (\emph{swap}). Use an encrypted disk or encrypted swap. After closing, traces of the key can stay in memory for a while.
+\item \textbf{Old traces.} When old mail was locked, the readable version may survive in unused parts of the disk.
+\item \textbf{Losing both keys.} Without passphrase and recovery key, the mail is gone. That is the point of a lock.
+\end{itemize}
+There is no search yet. When it comes, its index has to be locked as well, because a list of all words is almost as good as the mail.
+
+\section{Mistakes made on the way}
+\begin{enumerate}[nosep]
+\item \textbf{The log told the story.} It named sender and recipient of every email, in readable text beside the locked mail.
+\item \textbf{A second server} would have deleted the half-received mail of the first before noticing it. This was wrong since phase 1.
+\item \textbf{A test that tested nothing.} The crash test showed no readable half-received mail, but there was none at that moment. An extra test now makes sure that there is one.
+\end{enumerate}
+
+\section{Check yourself}
+\begin{enumerate}[nosep]
+\item How can the server store new mail while the vault is closed?
+\item Why protect mail against a computer that does not exist yet?
+\item Why use X25519 at all, if lattices are safe?
+\item Why is the last piece of a file marked?
+\item A thief has the disk. Another has hacked the running server. Who can read the mail?
+\end{enumerate}
+\begin{idea}{Answers}
+\begin{enumerate}[nosep]
+\item Locking needs only the public key.
+\item Files can be copied today and opened later.
+\item Lattices are younger. If a weakness is found, the older lock still holds.
+\item Otherwise a shortened file would look complete.
+\item The thief cannot, without the passphrase. The hacker can, once the vault is open.
+\end{enumerate}
+\end{idea}
+
+\section{Read more}
+\begin{itemize}[nosep]
+\item HPKE, RFC 9180: \url{https://www.rfc-editor.org/rfc/rfc9180}
+\item ML-KEM, FIPS 203: \url{https://csrc.nist.gov/pubs/fips/203/final}
+\item Argon2, RFC 9106: \url{https://www.rfc-editor.org/rfc/rfc9106}
+\end{itemize}

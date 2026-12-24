@@ -1,0 +1,3 @@
+// The user's own lists are locked, too. While the vault is closed, the shared filter
+// decides alone, and Recheck looks again later.
+j.Later = !s.Vault.IsOpen()

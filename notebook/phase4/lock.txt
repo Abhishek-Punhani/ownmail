@@ -1,0 +1,11 @@
+enc, s, err := hpke.NewSender(pub, kdf(), aead(), []byte(magic+what))
+if err != nil {
+  return nil, err
+}
+if _, err := io.WriteString(w, magic); err != nil {
+  return nil, err
+}
+if _, err := w.Write(enc); err != nil {
+  return nil, err
+}
+return &locker{w: w, seal: s.Seal, buf: make([]byte, 0, chunk)}, nil

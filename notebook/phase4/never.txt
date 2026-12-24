@@ -1,0 +1,4 @@
+known, err := s.Exceptions(user)
+if err != nil || slices.Contains(known, line) { // never write a list that could not be read
+  return err
+}

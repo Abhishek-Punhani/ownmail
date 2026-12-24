@@ -1,0 +1,17 @@
+n, err := io.ReadFull(u.r, u.buf[u.have:])
+n += u.have
+kind := "more"
+if err == io.EOF || err == io.ErrUnexpectedEOF {
+  kind, u.err = "last", io.EOF
+} else if err != nil {
+  u.err = err
+  return 0, err
+} else {
+  n--
+}
+text, err := u.open([]byte(kind), u.buf[:n])
+if err != nil {
+  u.err = ErrDamaged
+  return 0, u.err
+}
+u.out = text
