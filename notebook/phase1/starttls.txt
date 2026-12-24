@@ -1,0 +1,29 @@
+func (x *session) startTLS(arg string) {
+  switch {
+  case x.s.cfg.TLS == nil || x.tls != "":
+    x.refuse("503 5.5.1 Not available")
+    return
+  case arg != "":
+    x.refuse("501 5.5.4 STARTTLS takes no argument")
+    return
+  case x.r.Buffered() > 0:
+    // Text sent in the clear before encryption started could come from someone in the
+    // middle. It must never be read as if it came through the encrypted line.
+    x.hangUp("503 5.5.0 You spoke before I answered")
+    return
+  }
+  x.reply("220 2.0.0 Go ahead")
+  c := tls.Server(x.conn, x.s.cfg.TLS)
+  if err := c.Handshake(); err != nil {
+    slog.Info("TLS failed", "ip", x.ip, "err", err)
+    x.closed = true
+    return
+  }
+  st := c.ConnectionState()
+  x.tls = tls.VersionName(st.Version) + " " + st.CurveID.String()
+  x.conn = &clockConn{Conn: c, idle: x.conn.idle, end: x.conn.end}
+  x.r = bufio.NewReader(x.conn)
+  x.helo = "" // forget everything said in the clear
+  x.reset()
+  x.trace("us", "(the line is encrypted now: "+x.tls+")")
+}

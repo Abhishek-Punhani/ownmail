@@ -1,0 +1,60 @@
+func readData(r *bufio.Reader, w io.Writer, max int64) error {
+  const (
+    lineStart = iota
+    inLine
+    afterCR
+    afterDot
+    afterDotCR
+  )
+  state, size, tooBig := lineStart, int64(0), false
+  out := bufio.NewWriterSize(w, 32<<10)
+  put := func(p ...byte) error {
+    size += int64(len(p))
+    if size > max {
+      tooBig = true
+      if size > 4*max {
+        return errors.New("far more data than allowed")
+      }
+      return nil
+    }
+    _, err := out.Write(p)
+    return err
+  }
+  for {
+    b, err := r.ReadByte()
+    if err != nil {
+      return err
+    }
+    switch state {
+    case afterCR:
+      if b != '\n' {
+        return errBareNewline
+      }
+      err, state = put('\r', '\n'), lineStart
+    case afterDotCR:
+      if b != '\n' {
+        return errBareNewline
+      }
+      if tooBig {
+        return errTooBig
+      }
+      return out.Flush()
+    default:
+      switch {
+      case b == '\n':
+        return errBareNewline
+      case b == '\r' && state == afterDot:
+        state = afterDotCR
+      case b == '\r':
+        state = afterCR
+      case b == '.' && state == lineStart:
+        state = afterDot
+      default:
+        err, state = put(b), inLine
+      }
+    }
+    if err != nil {
+      return err
+    }
+  }
+}

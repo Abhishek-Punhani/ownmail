@@ -1,0 +1,5 @@
+  case x.r.Buffered() > 0:
+    // A real client waits for our 354. Who does not may be hiding commands in the text.
+    x.hangUp("503 5.5.0 You spoke before I answered")
+    return
+

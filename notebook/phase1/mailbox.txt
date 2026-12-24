@@ -1,0 +1,17 @@
+func (s *Server) mailbox(addr string) (name string, local bool) {
+  addr = strings.ToLower(addr)
+  user, domain, has := strings.Cut(addr, "@")
+  if has && domain != s.cfg.Domain {
+    return "", false
+  }
+  user, _, _ = strings.Cut(user, "+") // me+shop@ belongs to me
+  if user == "postmaster" || user == "abuse" {
+    if !s.users[user] {
+      return strings.ToLower(strings.TrimSpace(s.cfg.Users[0])), true // these must always exist
+    }
+  }
+  if !s.users[user] {
+    return "", true
+  }
+  return user, true
+}

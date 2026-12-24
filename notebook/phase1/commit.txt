@@ -1,0 +1,33 @@
+func (d *draft) Commit() (string, error) {
+  if d.f == nil {
+    return "", errors.New("draft is closed")
+  }
+  defer d.Abort()
+  if hops, err := d.hops(); err != nil {
+    return "", err
+  } else if hops > maxHops {
+    return "", smtp.ErrLoop
+  }
+  if err := d.f.Sync(); err != nil {
+    return "", err
+  }
+  var done []string
+  undo := func(err error) (string, error) {
+    for _, p := range done {
+      os.Remove(p)
+    }
+    return "", err
+  }
+  for _, u := range d.to {
+    dir := filepath.Join(d.s.Dir, "mail", u)
+    p := filepath.Join(dir, d.id+".eml")
+    if err := os.Link(d.path, p); err != nil { // fails rather than replacing a file
+      return undo(err)
+    }
+    done = append(done, p)
+    if err := syncDir(dir); err != nil {
+      return undo(err)
+    }
+  }
+  return d.id, nil
+}

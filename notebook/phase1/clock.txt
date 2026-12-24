@@ -1,0 +1,17 @@
+type clockConn struct {
+  net.Conn
+  idle time.Duration
+  end  time.Time
+}
+
+func (c *clockConn) deadline() time.Time {
+  if t := time.Now().Add(c.idle); t.Before(c.end) {
+    return t
+  }
+  return c.end
+}
+
+func (c *clockConn) Read(p []byte) (int, error) {
+  c.Conn.SetReadDeadline(c.deadline())
+  return c.Conn.Read(p)
+}

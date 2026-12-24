@@ -1,0 +1,9 @@
+func (x *session) goodbye() {
+  if c, ok := x.conn.Conn.(interface{ CloseWrite() error }); ok {
+    x.conn.SetWriteDeadline(time.Now().Add(time.Second))
+    c.CloseWrite()
+    x.conn.SetReadDeadline(time.Now().Add(time.Second))
+    io.CopyN(io.Discard, x.conn.Conn, 256<<10)
+  }
+  x.conn.Close()
+}

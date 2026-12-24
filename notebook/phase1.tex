@@ -1,0 +1,288 @@
+\chapter{Phase 1: the front door}
+
+\section{What was built}
+The front door is the part of a mail server that strangers talk to. It accepts a network connection, holds a conversation in SMTP (the language of mail servers), and saves the email it is given. It uses only Go's standard library.
+
+\begin{center}
+\begin{tabular}{@{}L{54mm}L{96mm}@{}}
+\toprule
+File & Job\\\midrule
+\code{internal/smtp/wire.go} & Reads raw bytes: command lines, message text, time limits\\
+\code{internal/smtp/address.go} & Decides whether an address is well formed\\
+\code{internal/smtp/session.go} & Holds one conversation and remembers where it is\\
+\code{internal/smtp/server.go} & Accepts callers, limits them, knows our mailboxes\\
+\code{internal/spool/spool.go} & Saves mail so that a crash cannot lose it\\
+\code{cmd/ownmail/main.go} & The commands \code{serve} and \code{inbox}\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Two parts are deliberately \emph{not} written by hand: encryption (Go's \code{crypto/tls}) and TCP itself (the operating system). Mistakes in either are easy to make and hard to notice.
+
+\section{The concepts}
+
+\subsection{TCP delivers a stream, not messages}
+TCP gives two programs a two-way pipe of bytes. Bytes arrive in order and are not altered by accident, but \textbf{TCP has no idea where one message stops}. If a client sends two lines, the server may receive them together, or one and a half first and the rest later.
+
+So every protocol on top of TCP must say where things end. This is called \emph{framing}. SMTP does it with special endings, and most of this chapter's security problems come from that choice.
+
+\subsection{The SMTP conversation}
+The client speaks in lines. The server answers with a three-digit number and some text for people.
+
+\begin{lstlisting}
+server  220 mail.example.test ESMTP        ready
+client  EHLO laptop                        hello, I am "laptop"
+server  250 ...                            fine, and here is what I can do
+client  MAIL FROM:<elon@tesla.com>         who it is from
+server  250 OK
+client  RCPT TO:<me@example.test>          who it is for
+server  250 OK
+client  DATA                               here comes the email
+server  354 Go ahead
+client  ...headers, text...
+client  .                                  a line with only a dot: the end
+server  250 Safely stored
+\end{lstlisting}
+
+The first digit carries the meaning:
+
+\begin{center}
+\begin{tabular}{@{}lll@{}}
+\toprule
+Digit & Meaning & What the sender does\\\midrule
+2 & Done & Continues\\
+3 & Tell me more & Sends the rest\\
+4 & Not now & Keeps the mail and tries again later\\
+5 & Never & Gives up and tells the author (a \emph{bounce})\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The difference between 4 and 5 matters. If our disk is full and we answered 5, mail would be lost for good. We answer 451, and the sender keeps it.
+
+\subsection{The envelope and the letter}
+An email has two senders. \code{MAIL FROM} is the \textbf{envelope}: servers use it to deliver and to return failures. The \code{From:} line inside the text is the \textbf{letter head}: that is what people see. Nothing in SMTP makes the two agree, and nothing checks either. This is why forging a sender is so easy, and it is the subject of phase 2.
+
+\subsection{State machines}
+\code{RCPT} makes no sense before \code{MAIL}. A program that remembers what has happened, and allows only the steps that make sense next, is a \textbf{state machine}.
+
+\begin{center}
+\begin{tikzpicture}[node distance=13mm,s/.style={draw=ink,fill=pale,rounded corners=2pt,minimum height=8mm,inner xsep=5pt,font=\small},>={Stealth},l/.style={font=\scriptsize\ttfamily,above}]
+\node[s](a){Connected};\node[s,right=of a](b){Greeted};\node[s,right=of b](c){Has sender};\node[s,right=of c](d){Has recipient};\node[s,right=of d](e){Text};
+\draw[->](a)--node[l]{EHLO}(b);\draw[->](b)--node[l]{MAIL}(c);\draw[->](c)--node[l]{RCPT}(d);\draw[->](d)--node[l]{DATA}(e);
+\draw[->](d)to[out=120,in=60,looseness=5]node[l]{RCPT}(d);
+\draw[->](e.south)--++(0,-7mm)-|node[pos=.25,below,font=\scriptsize]{the message ended, was stored or was refused}(b.south);
+\end{tikzpicture}
+\end{center}
+
+Going back to ``Greeted'' after each message forgets the sender and the recipients. If it did not, the second email in a call could reach people from the first.
+
+\subsection{Line endings, and dot-stuffing}
+SMTP lines end in two bytes: carriage return (\code{CR}, 13) and line feed (\code{LF}, 10). Unix programs use \code{LF} alone. That small difference has caused real attacks (Section~\ref{smuggling}).
+
+A line holding a single dot ends the message. What if the email itself contains such a line? The client adds one more dot to any line that starts with a dot, and the server removes it. This is \textbf{dot-stuffing}. It is the general idea of \emph{escaping}: when a symbol has a special meaning, there must be a way to write it as ordinary text.
+
+\subsection{Open relays}
+A server that forwards mail from anyone to anyone is an \textbf{open relay}. Spammers look for them constantly, and the relay's address gets blocked. The rule is simple: accept strangers' mail only for our own domain.
+
+\subsection{TLS, STARTTLS and the lattice part}\label{tls}
+SMTP starts in plain text. With \code{STARTTLS}, the client asks to switch the same connection to TLS, which encrypts it.
+
+To encrypt, both sides need the same secret key, although an eavesdropper sees everything they send. \textbf{Key exchange} solves that. In the classic way (X25519) each side combines its own private number with the other's public one, and both reach the same secret. In ML-KEM one side publishes a lock, and the other uses it to send back a random secret that only the first can open.
+\begin{itemize}[nosep]
+\item \textbf{X25519} relies on a problem on elliptic curves. A large quantum computer could solve it.
+\item \textbf{ML-KEM-768} relies on a lattice problem, for which no efficient method is known, quantum or not.
+\item \textbf{X25519MLKEM768} does both and mixes the results. An attacker must break both.
+\end{itemize}
+The mix matters today because of \emph{harvest now, decrypt later}: someone can record traffic now and open it when a quantum computer exists. Go uses the mix automatically when the other side supports it.
+
+\begin{limit}{What this encryption does not do}
+STARTTLS is \emph{opportunistic}. An attacker in the middle can remove the offer, and most senders then continue in plain text. It also protects only the journey between two servers, not the mail once stored.
+\end{limit}
+
+\subsection{What ``saved'' means}\label{durable}
+When a program writes a file, the data usually goes to memory first (the \textbf{page cache}); the system writes it to disk some time later. A power cut in between loses it, although the program was told that the write succeeded.
+
+\code{fsync} means: do not return until this is on the disk. A new file needs it \emph{twice}: once for its contents and once for the \textbf{folder}, since the file's name is stored there. Without the second, the contents can survive with no name to find them by.
+
+A \textbf{hard link} gives an existing file another name. It happens completely or not at all, so a reader never sees half a message.
+
+\subsection{Running out of something}
+Each connection costs memory, a file descriptor and time. An attacker does not need a bug if they can simply use everything up, a \textbf{denial of service}. A known example is \emph{Slowloris}: open many connections and send a byte now and then, so that none is ever idle. The defence is a limit on \emph{every} resource, including total time.
+
+\subsection{Many callers at once}
+Go runs each conversation in its own \textbf{goroutine}, a very cheap thread. What they share, here the table of callers, is guarded by a \textbf{mutex}: only one goroutine may hold it at a time. Without it, two callers could both see ``9 of 10 places used'' and both enter.
+
+\section{How it is implemented}
+
+\subsection{Reading a command}
+\gocode{phase1/readline.txt}{wire.go: a lone CR or a lone LF is an error, and so is a line that never ends.}
+Reading byte by byte is not slow here, because \code{bufio.Reader} fetches 4\,KB at a time from the network.
+
+\subsection{Finding the end of a message}
+The reader is a second small state machine with five states. It looks at one byte at a time and never needs the whole message.
+
+\begin{center}
+\begin{tikzpicture}[s/.style={draw=ink,fill=pale,rounded corners=2pt,minimum height=8mm,inner xsep=5pt,font=\small},>={Stealth},l/.style={font=\scriptsize}]
+\node[s](a)at(0,0){lineStart};\node[s](d)at(4.2,0){afterDot};\node[s](e)at(8.4,0){afterDotCR};\node[s,fill=ink,text=white](x)at(12.4,0){end};
+\node[s](i)at(2.1,-2.4){inLine};\node[s](c)at(-2.1,-2.4){afterCR};
+\draw[->](a)--node[l,above]{dot}(d);\draw[->](d)--node[l,above]{CR}(e);\draw[->](e)--node[l,above]{LF}(x);
+\draw[->](a)--node[l,right]{other}(i);\draw[->](d)--node[l,right]{\ other (dot dropped)}(i);\draw[->](i)--node[l,below]{CR}(c);\draw[->](c)--node[l,left]{LF\ }(a);
+\end{tikzpicture}
+\end{center}
+Two arrows are left out: a \code{CR} at the start of a line also leads to \emph{afterCR}, and \emph{any other byte} after a \code{CR}, or an \code{LF} without one, is an error that closes the connection.
+
+\gocode{phase1/readdata.txt}{wire.go: the end is reached by exactly one path.}
+
+Notice the two kinds of failure. After \code{errTooBig} we have read to the real end, so the conversation may go on. After a broken line ending \emph{nobody knows where the message ends}, so the only safe step is to hang up.
+
+\subsection{Order of the conversation}
+\gocode{phase1/mail.txt}{session.go: each case is a reason to say no; only the last one says yes.}
+A \code{switch} without a value runs the first case that is true. Listing the refusals first means that a forgotten case is easy to spot. \code{refuse} also counts the mistake; after eight we hang up.
+
+\subsection{Not a courier for strangers}
+\gocode{phase1/mailbox.txt}{server.go: the domain must match exactly.}
+The comparison is with the \emph{whole} domain. A check such as ``ends with example.test'' would also accept \code{evilexample.test}. The result is one of our own configured names, never text from the caller, so an address such as \code{../../etc} cannot reach the file system.
+
+\subsection{Limiting callers}
+\gocode{phase1/admit.txt}{server.go: count and check while holding the lock.}
+\gocode{phase1/source.txt}{server.go: who counts as one caller.}
+With IPv6, one customer usually gets at least $2^{64}$ addresses, so a limit per address would be useless. The whole /64 block counts as one.
+
+\subsection{Limiting time}
+\gocode{phase1/clock.txt}{wire.go: two limits in one deadline.}
+\code{idle} alone fails against a caller who sends one byte per minute. \code{end} is fixed when the call starts, so nothing the caller does can move it.
+
+\subsection{Switching to encryption}
+\gocode{phase1/starttls.txt}{session.go: check for early text, then forget everything.}
+Two details matter:
+\begin{itemize}[nosep]
+\item \textbf{Early text.} Text sent before the switch could come from an attacker in the middle. If it stayed in the buffer, we would treat it as if it had arrived encrypted. This flaw was found in several mail servers in 2011 (Postfix: CVE-2011-0411).
+\item \textbf{Forgetting.} Everything said in plain text is dropped, including the greeting.
+\end{itemize}
+
+\subsection{Saving, and the promise of 250}
+\gocode{phase1/commit.txt}{spool.go: the order of these steps is the whole point.}
+
+\begin{center}
+\begin{tikzpicture}[s/.style={draw=ink,fill=pale,rounded corners=2pt,minimum height=11mm,text width=22mm,align=center,font=\scriptsize},>={Stealth}]
+\node[s](a)at(0,0){write the draft};\node[s](b)at(3.1,0){\code{fsync} contents};\node[s](c)at(6.2,0){link into the mailbox};\node[s](d)at(9.3,0){\code{fsync} folder};\node[s,fill=ink,text=white](e)at(12.4,0){answer 250};
+\draw[->](a)--(b);\draw[->](b)--(c);\draw[->](c)--(d);\draw[->](d)--(e);
+\draw[warn,thick](-1.2,-1)--node[below,font=\scriptsize]{crash: draft is discarded, sender tries again}(4.3,-1);
+\draw[warn,thick](5,-1)--node[below,font=\scriptsize]{crash: maybe a second copy}(10.5,-1);
+\end{tikzpicture}
+\end{center}
+
+A crash before 250 means that the sender still has the mail and sends it again. That can produce two copies. It cannot lose one. This is called \textbf{at-least-once delivery}, and every reliable mail server makes the same choice, because without the sender's help ``exactly once'' is impossible: if the connection breaks just as we say 250, the sender cannot know whether we did.
+
+\subsection{Hanging up politely}
+\gocode{phase1/goodbye.txt}{session.go}
+If a program closes a connection while received bytes are still unread, the system may send a reset, and the other side can lose our last message. So we say we are done, read a little more and then close. Both the time (1 second) and the amount (256\,KB) are limited.
+
+\section{Edge cases}
+\begin{longtable}{@{}L{52mm}L{98mm}@{}}
+\toprule Case & What happens and why\\\midrule\endhead
+Empty sender, \code{<>} & Accepted. Bounces use it, so that a bounce can never cause another bounce\\
+Commands in the wrong order & 503, and the state does not change\\
+Same person twice, or \code{me} and \code{me+shop} & One copy; both lead to the same mailbox\\
+\code{postmaster} and \code{abuse} & Always exist, as the standards require; the first user gets them\\
+\code{me\%gmail.com@example.test} & 550. An old trick to make a server relay\\
+\code{<@evil.test:a@b.test>} & 501. Old route syntax, not supported\\
+Announced size too big (\code{SIZE=}) & 552 before any data is sent\\
+Real size too big & Read to the end without storing, then 552. Above four times the limit we hang up\\
+Text sent before our 354 & 503 and hang up. Real clients wait\\
+Lone \code{CR} or \code{LF} & Hang up, because the end is no longer certain\\
+A web request on our port & Hang up. A web page could make a browser send SMTP commands inside a form\\
+\code{VRFY me} (does this user exist?) & 252, no answer. Otherwise spammers could collect addresses\\
+Mail that passed over 100 servers & 554. It is going in circles\\
+Disk error & 451, so the sender keeps the mail. Copies made so far are removed\\
+Server stopped by us & Running calls get 10 seconds, then are cut without a 250\\
+Crash while receiving & Old drafts are deleted at the next start\\
+A bug in one conversation & Only that call ends (\code{recover}); the others go on\\
+Control characters in a subject & Replaced when listed, so mail cannot control the terminal\\
+Several recipients & They are not listed in our stamp, so they do not learn about each other\\
+\bottomrule
+\end{longtable}
+
+\section{How it was attacked, and what that proves}
+
+\subsection{Killing it 28 times}
+Eight senders sent emails without pause, each with a unique token and a random size up to 200\,KB. A sender wrote its token in a list \emph{only after} it received 250. Meanwhile the server was killed with \code{SIGKILL}, which a program cannot catch or delay, every 0.3 to 1.2 seconds, and started again. At the end the list was compared with the files.
+
+\textbf{Result:} 1,839 confirmed, 0 missing, 0 incomplete, 57 extra. The extra ones were stored, but the crash came before the sender got its 250. That is the ``at least once'' choice, seen in practice.
+
+\begin{limit}{What this does not prove}
+Killing a \emph{program} does not empty the system's page cache, so this test would pass even without \code{fsync}. It proves that the \emph{order} of the steps is right. Only cutting the power of a (virtual) machine would test \code{fsync}, and that has not been done.
+\end{limit}
+
+\subsection{Ten false endings: SMTP smuggling}\label{smuggling}
+Suppose that server A thinks only \crlf\ . \crlf\ ends a message, but server B also accepts \code{LF . LF}. An attacker sends one email through A that contains \code{LF . LF} followed by \code{MAIL FROM:<boss@bank.test>} and more. A sees one email. B sees the end, and then a \emph{second email} that arrived over A's trusted connection. SEC Consult published this in December 2023, and Postfix, Sendmail and Exim all needed changes.
+
+The test sends ten variants, such as \code{LF . LF}, \crlf\ \code{. LF}, \code{CR . CR} and \code{CR CR LF . CR LF}. All must give \code{errBareNewline}. They do, because the state machine has only one path to the end, and there is no list of ``bad endings'' that could be incomplete.
+
+A second guard sits just before the text. A sender must wait for our 354; text that is already there may hide commands:
+\gocode{phase1/early.txt}{session.go}
+
+\subsection{300 callers from one address}
+A program opened 300 connections and kept them open. \code{admit} let in 10 and answered the other 290 with 421 before starting a goroutine, so a refused caller costs almost nothing. After the 10 left, new callers were let in, which shows that \code{release} counts down correctly.
+
+\textbf{Not proven:} an attack from thousands of different addresses. Then the total limit (200) holds, so the server survives, but real senders are turned away too.
+
+\subsection{Endless emails}
+Four senders sent text without ever ending it. The text passes through a 32\,KB buffer to a file, so memory does not depend on the size of an email. After 25\,MB nothing more is written, and after about 100\,MB we hang up. Memory peaked at 19\,MB for all four.
+
+\emph{Why read on after 25\,MB?} So that a client that merely sent too much gets a clear 552 instead of a broken connection that it would retry for days.
+
+\subsection{A million random inputs}
+\textbf{Fuzzing} means inventing inputs automatically. Go's fuzzer watches which lines of code each input reaches, keeps those that reach something new, and changes them further. It needs a rule for ``wrong'':
+\begin{itemize}[nosep]
+\item \textbf{Hostile text:} no crash; nothing accepted may contain a lone \code{CR} or \code{LF}; an accepted address has no spaces or line breaks.
+\item \textbf{Round trip:} any text sent through Go's own, separately written, SMTP encoder must come out unchanged.
+\end{itemize}
+About 437,000 and 599,000 inputs ran in the last round. Fuzzing can show that a bug exists, never that none does.
+
+\subsection{Real clients}
+Python's mail library sent an accented subject, lines that start with dots and a 100\,KB binary file over TLS; everything came back identical. curl worked too. OpenSSL 3.5 agreed on X25519MLKEM768, and fell back to X25519 when offered only that. TLS 1.1 was refused.
+
+\section{Mistakes made on the way}
+\begin{enumerate}[nosep]
+\item \textbf{A test that tested nothing.} The first crash test reported ``0 missing'', but also ``0 confirmed'': the senders had failed to start. Always check that a test \emph{did} something.
+\item \textbf{A test that asked the wrong server.} A server left from a failed run answered instead of the new one. Now the test checks that its own server is running.
+\item \textbf{A false alarm.} The fuzzer reported a failure in the test's helper, which looked only at bytes already in memory. The server was right.
+\item \textbf{A real bug.} Emails from the same second were listed in random order. Names now contain microseconds.
+\item \textbf{Limits that were too strict.} 50 recipients, 50 hops and 2 minutes of silence. RFC 5321 asks for at least 100, about 100 and 5. Found while writing this chapter.
+\end{enumerate}
+
+\section{What is still missing}
+\begin{itemize}[nosep]
+\item Senders are not checked. Phase 2 begins with that.
+\item Mail is stored readable for anyone who gets the disk.
+\item Nothing limits how much of the disk mail can fill.
+\item There is no real certificate, and no test with a real domain or a real provider.
+\item Addresses with quotes or non-English letters are refused.
+\end{itemize}
+
+\section{Check yourself}
+\begin{enumerate}[nosep]
+\item Why do we save the email before we say 250?
+\item Why is answering 5xx dangerous when the disk is full?
+\item Why must we hang up after a lone \code{LF}, but not after a message that is too big?
+\item Why does a silence limit alone not stop a slow attacker?
+\item Why does the kill test not prove that \code{fsync} works?
+\end{enumerate}
+\begin{idea}{Answers}
+\begin{enumerate}[nosep]
+\item After 250 the sender may delete its copy. If we then crash, the mail exists nowhere.
+\item 5xx means ``never'', so the sender gives up. 4xx means ``later''.
+\item After a lone \code{LF} we cannot be sure where the message ends, and a guess can be exploited. The big message was read to its certain end.
+\item One byte now and then resets the silence clock. Only a fixed end time cannot be moved.
+\item The system keeps written data in memory when only the program dies, and still writes it to disk.
+\end{enumerate}
+\end{idea}
+
+\section{Read more}
+\begin{itemize}[nosep]
+\item RFC 5321, the SMTP standard: \url{https://www.rfc-editor.org/rfc/rfc5321}
+\item RFC 3207, STARTTLS: \url{https://www.rfc-editor.org/rfc/rfc3207}
+\item FIPS 203, ML-KEM: \url{https://csrc.nist.gov/pubs/fips/203/final}
+\end{itemize}

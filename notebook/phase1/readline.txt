@@ -1,0 +1,25 @@
+func readLine(r *bufio.Reader) (string, error) {
+  var line []byte
+  for {
+    b, err := r.ReadByte()
+    if err != nil {
+      return "", err
+    }
+    switch b {
+    case '\n':
+      return "", errBareNewline
+    case '\r':
+      if b, err = r.ReadByte(); err != nil {
+        return "", err
+      }
+      if b != '\n' {
+        return "", errBareNewline
+      }
+      return string(line), nil
+    }
+    if len(line) == maxLine {
+      return "", errLineTooLong
+    }
+    line = append(line, b)
+  }
+}

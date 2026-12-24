@@ -1,0 +1,18 @@
+func (x *session) mail(path string) {
+  addr, params, err := parsePath(path)
+  switch size, ok := checkMailParams(params); {
+  case x.helo == "":
+    x.refuse("503 5.5.1 Say hello first")
+  case x.hasFrom:
+    x.refuse("503 5.5.1 There is a sender already")
+  case err != nil:
+    x.refuse("501 5.1.7 That is not an address")
+  case !ok:
+    x.refuse("555 5.5.4 Unknown parameter")
+  case size > x.s.cfg.MaxSize:
+    x.refuse("552 5.3.4 Message too big")
+  default:
+    x.hasFrom, x.from = true, addr
+    x.reply("250 2.1.0 OK")
+  }
+}

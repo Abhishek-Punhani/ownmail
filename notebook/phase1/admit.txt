@@ -1,0 +1,11 @@
+func (s *Server) admit(c net.Conn) bool {
+  src := source(c.RemoteAddr())
+  s.mu.Lock()
+  defer s.mu.Unlock()
+  if len(s.conns) >= s.cfg.MaxConns || s.perIP[src] >= s.cfg.MaxPerIP {
+    return false
+  }
+  s.conns[c] = src
+  s.perIP[src]++
+  return true
+}
