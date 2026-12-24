@@ -1,0 +1,4 @@
+	// Written last: a server that waits for this file finds everything ready.
+	if err := vault.Replace(settingsFile(dir), func(w io.Writer) error { _, err := w.Write(append(b, '\n')); return err }); err != nil {
+		return err
+	}

@@ -1,0 +1,7 @@
+		case w.Type == "MX":
+			s.Kind = Fine
+			for _, h := range l {
+				if host(h.Content) != host(w.Content) {
+					s.Kind, s.Why = Conflict, "another service receives the mail of this domain; use a subdomain such as mail."+w.Name+", or remove its entries yourself"
+				}
+			}

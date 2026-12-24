@@ -1,0 +1,3 @@
+  # Without this, every sender seems to have the address of the cluster, and the SPF check
+  # would judge the wrong computer.
+  externalTrafficPolicy: Local

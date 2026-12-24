@@ -1,0 +1,73 @@
+\chapter{Phase 12, first part: easy setup and Kubernetes}
+
+\section{What was built}
+\begin{itemize}[nosep]
+\item \textbf{One command that asks} (\code{ownmail setup}): domain, mailboxes, sending, vault, DNS.
+\item \textbf{Cloudflare} (\code{internal/cloudflare}): it can set the five DNS entries for you.
+\item \textbf{A container and a Helm chart} (\code{Dockerfile}, \code{chart/ownmail}).
+\end{itemize}
+This was built before phases 10 and 11, because a server that nobody can set up has no users.
+
+\section{The concepts}
+\subsection{Why mail needs DNS}
+The five entries answer five questions of strangers: where is your server (A), who takes your mail (MX), who may send for you (SPF), how do I check your seal (DKIM), and what do I do with forgeries (DMARC).
+
+\subsection{Plan, then apply}
+The setup first reads what is there and shows a plan. Only after your ``yes'' does it change something. Running it again does only what is missing. Terraform works by the same idea.
+
+\subsection{Kubernetes in three words}
+A \textbf{pod} runs the program. Kubernetes may kill it at any time and start another. A \textbf{volume} is a disk that survives this. A \textbf{service} is the address that stays. \textbf{Helm} fills in the templates for all of them.
+
+\section{How it is implemented}
+\subsection{Never break mail that works}
+\gocode{phase12/mx.txt}{cloudflare.go}
+If your domain already uses Google, changing the MX entry would stop the mail of everybody there. So a single conflict stops everything, and a person decides.
+
+\subsection{The last file}
+\gocode{phase12/last.txt}{setup.go}
+In a cluster, the program starts before anybody has answered the questions. It waits for this file. Because it is written last, the server never starts with half of the answers.
+
+\subsection{The real address of the sender}
+\lstinputlisting{phase12/ip.txt}
+
+\section{Edge cases}
+\begin{longtable}{@{}L{58mm}L{92mm}@{}}
+\toprule Case & What happens and why\\\midrule\endhead
+Cloudflare fails halfway & The next run does the rest\\
+Cloudflare's proxy is on & It does not pass mail on, so it is switched off for the mail server's name only\\
+You have a DMARC rule already & It stays\\
+The token & Used once and written nowhere. Delete it afterwards\\
+Two copies of the server & The chart does not allow it, because two writers would damage the files\\
+Restarted pod & The vault is closed. Mail arrives and phones read, but sending waits for \code{ownmail open}\\
+New certificate & Read again without a restart\\
+\code{helm uninstall} & The disk with your mail stays\\
+\bottomrule
+\end{longtable}
+
+\section{How it was attacked}
+\begin{longtable}{@{}L{48mm}L{98mm}@{}}
+\toprule Test & How it works, and the result\\\midrule\endhead
+Domain in use & A fake Cloudflare holds Google's entries. The setup stopped and wrote nothing\\
+No ``yes'', wrong token & Nothing was changed\\
+Failure in the middle & The fake breaks at the third entry. The second run added exactly the other three\\
+Secrets & All files were searched for the token and the passwords: none found\\
+Killed pods & In a real small cluster, the pod was killed 7 times while mail arrived. 230 mails were confirmed and all were found\\
+\bottomrule
+\end{longtable}
+The cluster test also found a mistake in phase 9: an app that asked for ``all mails'' in an empty folder got an error. It is fixed and has a test now.
+
+\begin{limit}{Not tested yet}
+The real Cloudflare, a public address and a cluster in the cloud. Since then the vault can open by itself, if you want that. See the next chapter.
+\end{limit}
+
+\section{Check yourself}
+\begin{enumerate}[nosep]
+\item Why does the setup refuse to replace another service's MX entry, even after a ``yes''?
+\item What would happen to the SPF check without the sender's real address?
+\end{enumerate}
+\begin{idea}{Answers}
+\begin{enumerate}[nosep]
+\item People say yes quickly. The damage, lost mail for a whole company, is too big for one word.
+\item Every mail would seem to come from the cluster itself, so honest senders would fail and the check would be worthless.
+\end{enumerate}
+\end{idea}
