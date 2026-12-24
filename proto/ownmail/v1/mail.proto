@@ -1,0 +1,104 @@
+syntax = "proto3";
+
+// The one description of ownmail's API for programs. All SDKs follow it.
+package ownmail.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "ownmail/internal/gen/ownmail/v1;ownmailv1";
+
+// MailService sends mail. Every call needs "Authorization: Bearer KEY".
+service MailService {
+  // Send returns once the mail is safely stored. Delivery happens afterwards.
+  rpc Send(SendRequest) returns (SendResponse);
+  // Get tells what happened to a mail that the same key sent.
+  rpc Get(GetRequest) returns (GetResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+}
+
+// SandboxService exists only in the local test server ("ownmail dev").
+service SandboxService {
+  // List returns the mail that was caught, newest first.
+  rpc List(ListRequest) returns (ListResponse);
+  rpc Clear(ClearRequest) returns (ClearResponse);
+}
+
+message Attachment {
+  string name = 1;
+  string type = 2;
+  bytes content = 3;
+}
+
+message SendRequest {
+  string from = 1;
+  repeated string to = 2;
+  repeated string cc = 3;
+  repeated string bcc = 4;
+  string reply_to = 5;
+  string subject = 6;
+  string text = 7;
+  string html = 8;
+  repeated Attachment attachments = 9;
+  // The same number for every try of one mail: a repeated request never sends twice.
+  string idempotency_key = 10;
+}
+
+message SendResponse {
+  Mail mail = 1;
+}
+
+message GetRequest {
+  string id = 1;
+}
+
+message GetResponse {
+  Mail mail = 1;
+}
+
+enum State {
+  STATE_UNSPECIFIED = 0;
+  STATE_WAITING = 1;
+  STATE_SENT = 2;
+  STATE_FAILED = 3;
+  // Written and signed, but never sent: the key is a test key.
+  STATE_TEST = 4;
+}
+
+message Recipient {
+  string address = 1;
+  State state = 2;
+  // Why it failed or still waits.
+  string reason = 3;
+  int32 tries = 4;
+  google.protobuf.Timestamp next_try = 5;
+}
+
+message Mail {
+  string id = 1;
+  string message_id = 2;
+  google.protobuf.Timestamp created = 3;
+  repeated Recipient recipients = 4;
+}
+
+message Caught {
+  Mail mail = 1;
+  string from = 2;
+  string subject = 3;
+  string text = 4;
+  string html = 5;
+  repeated Attachment attachments = 6;
+}
+
+message ListRequest {
+  // Only mail to this address.
+  string to = 1;
+}
+
+message ListResponse {
+  repeated Caught mails = 1;
+}
+
+message ClearRequest {}
+
+message ClearResponse {}
