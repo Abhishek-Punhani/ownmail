@@ -1,0 +1,15 @@
+func (m *Model) worst(words []string) (best float64, piece []string) {
+  best = math.Inf(-1)
+  for _, n := range windows {
+    for i := 0; ; i += n / 2 {
+      p := words[i:min(i+n, len(words))]
+      if z := m.sum(Features(p)); z > best {
+        best, piece = z, p
+      }
+      if i+n >= len(words) {
+        break
+      }
+    }
+  }
+  return best, piece
+}

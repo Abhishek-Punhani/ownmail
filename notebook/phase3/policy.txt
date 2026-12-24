@@ -1,0 +1,8 @@
+p, why := s.model(u).Score(words)
+if p <= s.Model.Threshold || s.excepted(u, m.From, e.ClientIP, j.Verified != "") {
+  continue
+}
+// ...
+if second {
+  j.Folders[u] = spool.Spam
+}

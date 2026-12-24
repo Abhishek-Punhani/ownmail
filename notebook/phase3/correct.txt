@@ -1,0 +1,7 @@
+move := logit(m.Threshold) - distance - m.sum(fs)
+if bad {
+  move += 2 * distance
+}
+for _, f := range fs {
+  m.Own[f] += move / math.Sqrt(float64(len(fs)))
+}

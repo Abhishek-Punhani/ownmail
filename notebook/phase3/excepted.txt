@@ -1,0 +1,8 @@
+func (s *Sifter) excepted(user, from, ip string, verified bool) bool {
+  if from == "" {
+    return false
+  }
+  k := s.known(user)
+  n := network(ip)
+  return verified && slices.Contains(k, from) || n != "" && slices.Contains(k, from+" "+n)
+}

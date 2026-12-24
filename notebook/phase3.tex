@@ -1,0 +1,255 @@
+\chapter{Phase 3: is the content honest?}
+
+\section{What was built}
+Phase 2 proves \emph{who} sent an email. Phase 3 asks what the email \emph{wants}. It has two parts that work in different ways:
+
+\begin{center}
+\begin{tabular}{@{}L{22mm}L{56mm}L{56mm}@{}}
+\toprule
+ & Fixed rules & Learned model\\\midrule
+Looks at & Links, files, sender names & Only the words\\
+Good at & Facts: the text says one address, the link goes to another & Habits: hurry, threats, ``verify your account''\\
+Weak at & Anything that nobody wrote a rule for & Kinds of mail it has never seen\\
+May do & Put mail into \emph{suspicious} & Only together with a second sign: put mail into \emph{spam}\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{center}
+\begin{tabular}{@{}L{56mm}L{90mm}@{}}
+\toprule
+File & Job\\\midrule
+\code{internal/content/message.go} & Takes an email apart: parts, encodings, attachments\\
+\code{internal/content/html.go} & Separates visible text, hidden text and links\\
+\code{internal/content/links.go} & Finds out where a link really goes\\
+\code{internal/content/letters.go} & Letters that look alike\\
+\code{internal/content/words.go} & Turns text into plain words\\
+\code{internal/learn/model.go} & The model: learning, scoring, corrections\\
+\code{internal/learn/model.txt} & What it learned: one word and its weight per line\\
+\code{internal/sift/sift.go} & Joins everything and chooses the folder\\
+\code{cmd/train} & Teaches and examines the model\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+No library and no outside service is used. Links are never opened: opening one would tell the sender that the address works.
+
+\section{The concepts}
+
+\subsection{An email is a tree}
+An email can hold a plain version, a web page version, pictures and files, each in its own encoding, and even another email. A checker that skips one branch leaves a hiding place. So we read the whole tree, but only up to fixed limits (100 parts, 8 levels, 256\,KB of text), because an attacker could make it endless.
+
+\subsection{A link has two faces}
+In a web page, a link has a text that you see and an address where it goes. Nothing forces them to agree:
+\begin{lstlisting}
+<a href="https://evil.ru/x">https://www.paypal.com/login</a>
+\end{lstlisting}
+
+\subsection{Reading an address like a browser}
+Browsers forgive a lot. All of these work, and each has fooled a checker that was stricter than a browser:
+\begin{center}
+\begin{tabular}{@{}L{68mm}L{78mm}@{}}
+\toprule Written & Why it is a trick\\\midrule
+\code{https://paypal.com@evil.ru} & Everything before \code{@} is only a user name\\
+\code{https:\textbackslash\textbackslash evil.ru} & Backslashes count as slashes\\
+\code{//evil.ru/login} & The \code{https:} may be missing\\
+\code{http://2130706433} & A number is an address, too (here 127.0.0.1)\\
+\code{https://paypal.com.evil.ru} & The owner is at the \emph{end}: evil.ru\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Letters that look alike}
+The Cyrillic letter for ``a'' looks exactly like ours, but a computer sees a different one. We reduce every name to a \textbf{skeleton}, its look: \code{paypa1}, \code{paypal} with a Cyrillic letter and \code{paypal} all become the same. If the skeletons are equal but the names are not, somebody is pretending.
+
+\subsection{How a model learns}
+Every word has a \textbf{weight}: positive if it speaks for unwanted mail, negative if it speaks against. To judge an email, add up the weights of its words (and of pairs of neighbouring words):
+\[ z = b + \frac{1}{\sqrt{n}}\sum_{i=1}^{n} w_i, \qquad p = \frac{1}{1+e^{-z}} \]
+The second formula, the \emph{sigmoid}, turns any number into a probability between 0 and 1. This is called \textbf{logistic regression}.
+
+The weights start at zero. For each example the model makes a guess, and the \emph{miss} is the guess minus the truth. Each word in the example is then moved a little against the miss. After many thousands of examples, the useful words have large weights. That is the whole of ``learning''.
+
+\begin{idea}{Why such a simple model?}
+We can read it. Every decision comes with the words that caused it, and mistakes in the data can be found by looking at the list. That happened twice in this phase. It also needs no graphics card.
+\end{idea}
+
+\subsection{The exam must be harder than the lessons}
+A model can learn its examples by heart. So it is examined on emails that it has not seen. But that is not enough: if those come from the same collection, they are still very similar. The honest question is how it does on \textbf{a kind of mail that it has never met}, because that is what your inbox will bring.
+
+\subsection{Two kinds of mistakes}
+Missing a spam costs a second. Hiding a real invoice can cost a lot. The \textbf{threshold} is the probability from which we act. It is chosen on separate good mail, so that about 2 in 1,000 are marked. A strict threshold catches less spam; that is the price.
+
+\section{How it is implemented}
+
+\subsection{Imitated names}
+\gocode{phase3/imitates.txt}{links.go: certain tricks are dangers, similar names only warnings.}
+
+\subsection{Links that lie}
+\gocode{phase3/lies.txt}{links.go: honest newsletters do this, too, so the level depends on the name.}
+Many newsletters count clicks through another company, so their links do not go where the text says. If phase 2 proved that the sender owns the shown name, it is only a remark. If the text shows a famous name that is often abused, it is a danger.
+
+\subsection{One step of learning}
+\gocode{phase3/step.txt}{model.go: the heart of the training.}
+Dividing by the square root of \code{g} (Adagrad) means that words which already moved a lot move less. Rare words can still learn quickly.
+
+\subsection{Reading in pieces}
+\gocode{phase3/worst.txt}{model.go: the worst piece decides.}
+If the whole email gave one sum, a scammer could add pages of harmless text until the sum looks good. So we read pieces of 40 and 150 words, and the worst one counts.
+
+\subsection{Learning from you}
+Your two answers do different things:
+\begin{itemize}[nosep]
+\item \textbf{Good} makes an exception for this sender. The word weights do not change, so the same text from anybody else is still spam.
+\item \textbf{Spam} ends the exception and teaches the model.
+\end{itemize}
+A sender's address can be forged, so an exception needs something more:
+\gocode{phase3/excepted.txt}{sift.go: the address must be proven, or come from the same network.}
+An exception only switches off the model. A dangerous link still puts the email into \emph{suspicious}, because a friend's mailbox can be hacked.
+
+The exceptions are a plain list that you control: \code{ownmail allow} shows it, \code{add} and \code{remove} change it. An address added by hand counts only when the sender is proven. The list is read for every email, so a change works at once.
+
+For ``spam'', the weights are changed like this:
+\gocode{phase3/correct.txt}{model.go: just enough change that this email would now be right.}
+This is called \emph{passive-aggressive} learning (Crammer and others, 2006): do nothing if the answer was right, otherwise make the smallest change that repairs it. If you mark good mail as spam by mistake, ``good'' takes the change back. Your answers count only for your mailbox, and arriving mail never teaches the model. Otherwise a spammer could teach it by sending mail.
+
+\subsection{Who may decide}
+\gocode{phase3/policy.txt}{sift.go: the model needs a second sign.}
+A second sign is an unproven sender or a warning from the rules. If the sender is proven and nothing else is odd, the email stays in the inbox with a remark.
+
+\section{Edge cases}
+\begin{longtable}{@{}L{58mm}L{92mm}@{}}
+\toprule Case & What happens and why\\\midrule\endhead
+Invisible letters inside a word or link & Removed before comparing\\
+\code{v i a g r a}, \code{v1agra} & Joined and turned back into the word\\
+Text made invisible or size 0 & Not given to the model; long hidden text is noted. White text on white is \emph{not} noticed yet\\
+\code{<base>} changes where short links go & Followed. This was missed at first\\
+Two \code{href} in one link & The first counts, as in browsers\\
+Address inside another address & Noted: the link sends you on\\
+Attached web page & Read like the email itself\\
+\code{bill.pdf.exe}, or a name written backwards & Danger\\
+Name of 250,000 letters & Ignored; no such name can exist\\
+\code{"elon@tesla.com" <x@evil.ru>} & Danger: the name is a different address\\
+Mail to two people & Each one's own corrections decide for them\\
+The check itself crashes & The mail arrives with a remark. A bug of ours must not lose mail\\
+Findings contain strange letters & Written as codes, so nobody can add lines to our report\\
+Crash while saving a correction & The old or the new file remains, never half of one\\
+\bottomrule
+\end{longtable}
+
+\section{Where the examples come from}
+\begin{center}
+\begin{tabular}{@{}L{46mm}L{22mm}L{76mm}@{}}
+\toprule Collection & Emails & Notes\\\midrule
+SpamAssassin, 2002--2005 & 6,047 & Real good mail and spam; old. The senders own the texts\\
+Nazario, 2022--2025 & about 1,550 & Real phishing; licence CC BY 4.0\\
+E-PhishLLM, 2025 & 16,616 & Written by an AI, good and bad; CC BY 4.0\\
+IWSPA 2023 & 275 & Attacks reworded to fool models; only for the exam\\
+\bottomrule
+\end{tabular}
+\end{center}
+Copies were removed: 24,486 emails became 23,912. The collections stay outside of what may be published.
+
+\section{How it was tested, and what that proves}
+
+\subsection{The exams}
+``Marked'' means above the threshold. For good mail it should be low, for bad mail high.
+\begin{center}
+\begin{tabular}{@{}L{84mm}rr@{}}
+\toprule Exam & Good mail marked & Bad mail marked\\\midrule
+A. New mail from collections it studied & 0.4\% & 69--87\%\\
+B. Real phishing of 2025, that year not studied & & 79\%\\
+C. No real modern phishing studied at all & & 27--33\%\\
+D. Newsletters of 2002, that kind not studied & \textbf{55\%} & \\
+E. AI-written mail, that kind not studied & 1.7\% & 33\%\\
+F. Reworded attacks & 13\% & 36\%\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{limit}{How to read this}
+Exam A alone would have looked excellent. Exam D shows the truth: on honest mail of an unknown kind, the model can be wrong more often than right. That is why it may not hide mail alone, and why you can make exceptions. We also have \textbf{no real good mail from recent years}, because people rarely publish their private mail. How often it marks \emph{your} good mail is therefore unknown until you try it.
+\end{limit}
+
+\subsection{Should ``good'' change the model?}
+In the first version it did. This test shows why it no longer does. A model that had never seen newsletters read them one by one, and its user corrected only the mistakes. Measured on 134 other newsletters:
+\begin{center}
+\begin{tabular}{@{}rrr@{}}
+\toprule Newsletters read & Others wrongly marked & Unwanted mail still caught\\\midrule
+0 & 44.8\% & 90.4\%\\
+10 & 17.9\% & 85.7\%\\
+25 & 16.4\% & 84.7\%\\
+50 & 9.7\% & 81.3\%\\
+100 & 3.7\% & 73.8\%\\
+\bottomrule
+\end{tabular}
+\end{center}
+Fewer newsletters were marked, but every correction also let more spam through. With exceptions, the last column stays at 90.4\%. The price is that each new sender needs its own ``good''.
+
+\subsection{Attacks on the model}
+903 bad emails that were caught were changed the way a sender would:
+\begin{center}
+\begin{tabular}{@{}L{84mm}r@{}}
+\toprule Change & Still caught\\\midrule
+Invisible letters inside words & 100\%\\
+Digits instead of letters & 99\%\\
+Foreign letters that look the same & 98\%\\
+600 harmless words above, below & 99\%, 95\%\\
+Every third word left out & 70\%\\
+A harmless word after every word & \textbf{9\%}\\
+\bottomrule
+\end{tabular}
+\end{center}
+The last one also makes the text hard to read for people. But an attacker who rewrites the text well (exam F) gets past the model most of the time. The rules and the sender checks do not care about wording, which is why we have all three.
+
+\subsection{Rules on real mail}
+The rules found a danger in none of the ordinary good mails (rounded to 0.1\%), in 1.6\% of the newsletters of 2002, and in only 1--3\% of the phishing. So a danger is rarely wrong, but \textbf{most phishing shows no such trick}. It simply uses a link with a harmless text such as ``Open document''.
+
+\subsection{Tricks, size and random input}
+41 emails with known tricks (and honest ones that look similar) must each give exactly the expected finding. Ten kinds of oversized email must be read in under two seconds. About 494,000 random inputs caused no crash.
+
+\section{Mistakes made on the way}
+\begin{enumerate}[nosep]
+\item \textbf{The model learned the collector, not the crime.} Its strongest good sign was \code{url date}, a mark of the program that had saved the old mails. One of its strongest bad signs came from placeholders in the AI-written mails. Reading the word list showed both; they were removed.
+\item \textbf{Harmless text hid scams.} With pieces of only 150 words, 37\% survived 600 added words. With pieces of 40 as well, 95\%. The price is more false alarms on unknown newsletters (47\% became 55\%).
+\item \textbf{Three link tricks got through} at first: an invisible letter, \code{<base>} and \code{//}.
+\item \textbf{A name of 250,000 letters} kept the checker busy for 8 seconds (in the slow test mode).
+\item \textbf{One correction was not enough} for an email with several bad pieces. Now it repeats until the email is right.
+\end{enumerate}
+The choice in point 2 was made by looking at the exam results, so those numbers are slightly too kind.
+
+\section{What is still missing}
+\begin{itemize}[nosep]
+\item Text inside pictures and QR codes is not read, and files are judged only by their names.
+\item Links are not followed, so a page behind a harmless looking link stays unknown.
+\item The list of protected names is short, and country endings such as \code{.co.uk} are handled by a rough rule.
+\item The model knows English best, some German and Italian, and hardly anything else.
+\item The drawers (people, receipts, security, newsletters, notices) use simple rules and were not measured.
+\item An unproven sender who moves to another network needs a new exception.
+\end{itemize}
+
+\section{Check yourself}
+\begin{enumerate}[nosep]
+\item Why do the rules look at links and the model only at words?
+\item Why was exam A misleading?
+\item Why does the worst piece count, and not the whole email?
+\item Why may the model not learn from arriving mail by itself?
+\item Where does \code{https://paypal.com.evil.ru} go?
+\end{enumerate}
+\begin{idea}{Answers}
+\begin{enumerate}[nosep]
+\item In our data, modern web-style mail is nearly always phishing. The model would learn ``web page = bad''.
+\item Its emails came from the collections that the model had studied.
+\item Otherwise, added harmless text would thin out the scam.
+\item Senders could then teach it what they want.
+\item To evil.ru. The owner of a name stands at its end.
+\end{enumerate}
+\end{idea}
+
+\section{Read more}
+\begin{itemize}[nosep]
+\item E-PhishGen, Pajola and others, 2025 (why old test data flatters): \url{https://github.com/pajola/e-phishGen}
+\item Nazario phishing corpus: \url{https://monkey.org/~jose/phishing/}
+\item SpamAssassin corpus: \url{https://spamassassin.apache.org/old/publiccorpus/}
+\item Crammer and others, \emph{Online Passive-Aggressive Algorithms}, JMLR 2006
+\item Duchi and others, \emph{Adaptive Subgradient Methods} (Adagrad), JMLR 2011
+\end{itemize}

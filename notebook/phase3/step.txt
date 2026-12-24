@@ -1,0 +1,6 @@
+miss := (sigmoid(z) - want) * ex[i].Weight
+for _, k := range r {
+  d := miss*x + shrink*w[k]
+  g[k] += d * d
+  w[k] -= rate * d / math.Sqrt(g[k]+1e-8)
+}

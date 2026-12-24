@@ -1,0 +1,22 @@
+func (c *Checker) imitates(host string) (name string, l Level) {
+  uni := toUnicode(host)
+  own := label(uni)
+  look := skeleton(own)
+  if slices.Contains(c.names, own) {
+    return "", 0
+  }
+  for _, n := range c.names {
+    if look == skeleton(n) {
+      return n, Danger // paypa1, or a Cyrillic letter in paypal
+    }
+    if s := "." + uni; strings.Contains(s, "."+n+".com.") && !strings.HasSuffix(site(uni), n+".com") {
+      return n, Danger // paypal.com.evil.ru
+    }
+  }
+  for _, n := range c.names {
+    if len(n) >= 6 && near(look, n) || len(n) >= 5 && slices.Contains(strings.Split(look, "-"), n) {
+      return n, Warning // paypaal, paypal-login
+    }
+  }
+  return "", 0
+}

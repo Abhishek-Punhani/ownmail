@@ -1,0 +1,13 @@
+if g := looksLikeSite.FindStringSubmatch(visible(l.Shown)); g != nil && l.Shown != l.URL {
+  says := strings.ToLower(g[1])
+  if site(says) != site(t.host) && site(says) != site(t.inner) {
+    lv := Warning // newsletters count clicks through another company
+    if c.known(says) {
+      lv = Danger
+    }
+    if proven != "" && site(says) == site(proven) {
+      lv = Note // the owner of that name wrote this mail
+    }
+    add(lv, "link-lies", "a link says "+says+", but goes to "+real)
+  }
+}
