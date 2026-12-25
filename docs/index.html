@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Ownmail: a mail server that belongs to you</title>
+<meta name="description" content="Your own mail server for your own domain. Mail is stored locked, a firewall decides who may write to you, and an AI app can read and draft but cannot send.">
+<meta property="og:title" content="Ownmail">
+<meta property="og:description" content="Your mail. Your server. Your keys. An AI app can read and draft, but it cannot send.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://abhishek-punhani.github.io/ownmail/">
+<meta property="og:image" content="https://abhishek-punhani.github.io/ownmail/preview.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#0e0a09">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script src="page.js" defer></script>
+</head>
+<body>
+<header><div class="wrap">
+  <a class="brand" href="#top"><img src="icon.svg" alt="">Ownmail</a>
+  <nav aria-label="Main"><a href="#try">Try it</a><a href="#features">Features</a><a href="#install">Install</a><a href="#security">Security</a><a href="#faq">Questions</a></nav>
+  <a class="btn" href="https://github.com/Abhishek-Punhani/ownmail">GitHub</a>
+</div></header>
+
+<main id="top">
+<section class="hero"><div class="wrap">
+  <h1>Email that<br>belongs to you.</h1>
+  <p>A mail server for your own domain, with a mailbox you will like. Mail is stored locked. An AI app can read and draft, but it cannot send.</p>
+  <div class="cmd"><code>curl -fsSL https://raw.githubusercontent.com/Abhishek-Punhani/ownmail/main/install.sh | sh</code><button class="btn" type="button">Copy</button></div>
+  <p class="fine">For macOS and Linux. An early version, for test mail only.</p>
+</div></section>
+
+<section id="look"><div class="wrap">
+  <figure class="shot"><img src="mailbox.jpg" width="1280" height="800" alt="The mailbox in a browser. A mail that claims to be from a bank is open. The page says that the sender is not proven, that a link leads to a different address, and that the mail hides text."></figure>
+  <p class="under">The mailbox, with made-up mail. It tells you when a sender is not proven, and where a link really goes.</p>
+</div></section>
+
+<section id="try"><div class="wrap">
+  <div class="head"><h2>Send it something nasty</h2><p>This is a small imitation of the server. Pick a mail, choose how strict the firewall is, and watch what happens.</p></div>
+  <div class="demo">
+    <div class="pc"><h3>Who writes?</h3><div id="mails" role="group" aria-label="Mail to send"></div>
+      <h3>Who may write to you?</h3><div id="modes" role="group" aria-label="Firewall"></div></div>
+    <div class="pc"><h3>What the server does</h3><ol id="trip" aria-live="polite"></ol></div>
+  </div>
+  <p class="under">Simplified, and nothing leaves this page. Filters make mistakes, so some spam still gets through and some good mail does not.</p>
+</div></section>
+
+<section id="features"><div class="wrap">
+  <div class="head"><h2>All of it, on your side</h2><p>Receiving, checking, locking, reading and sending are one program, written from scratch in Go.</p></div>
+  <div class="cards">
+    <article class="card"><svg viewBox="0 0 24 24"><path d="M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3"/></svg><h3>Locked on the disk</h3><p>Each mail has its own key, with encryption designed to resist quantum computers. A stolen disk shows no mail.</p></article>
+    <article class="card"><svg viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.500-3.500 7.500-8 9-4.500-1.500-8-4.500-8-9V6zM8.500 12l2.500 2.500 4.500-5"/></svg><h3>A firewall for mail</h3><p>Block a sender, a domain or a network. Or let in only people you list. It works in front of the spam filter, never instead of it.</p></article>
+    <article class="card"><svg viewBox="0 0 24 24"><path d="M9 11a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7zM3 20c0-4 2.500-6 6-6s6 2 6 6M16 4.500a3.500 3.500 0 0 1 0 6M18 14.500c2 .8 3 2.700 3 5.500"/></svg><h3>People and groups</h3><p>Create addresses, extra names and groups such as team@ in the browser. Every change is recorded.</p></article>
+    <article class="card"><svg viewBox="0 0 24 24"><rect x="5" y="8" width="14" height="11" rx="2"/><path d="M12 8V4M9 13h.01M15 13h.01M2 13v2M22 13v2"/></svg><h3>AI with firm limits</h3><p>An AI app reads one inbox, without the login codes we recognise. It writes drafts, and you decide about each one.</p></article>
+    <article class="card"><svg viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/></svg><h3>One password per device</h3><p>Lost your phone? Sign out only the phone, and its access ends at once.</p></article>
+    <article class="card"><svg viewBox="0 0 24 24"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13.500 5l-3 14"/></svg><h3>For your programs</h3><p>Send from Node or Python with an API key. A local test server catches all mail while you build.</p></article>
+    <article class="card"><svg viewBox="0 0 24 24"><path d="M4 19V5M4 19h16M8 15v-4M12 15V8M16 15v-6"/></svg><h3>Fits your tools</h3><p>Numbers for Datadog, SigNoz and Grafana. Alerts for Slack, Teams and PagerDuty. Not yet tried with real accounts.</p></article>
+    <article class="card"><svg viewBox="0 0 24 24"><path d="M7 18a4.500 4.500 0 0 1-.5-9A6 6 0 0 1 18 10.500a3.800 3.800 0 0 1-.5 7.500z"/></svg><h3>Any of four clouds</h3><p>Terraform sets it up at Hetzner, AWS, Google Cloud or Azure. A Helm chart is included for Kubernetes.</p></article>
+  </div>
+  <figure class="shot second"><img src="people.jpg" width="1280" height="800" loading="lazy" alt="The page People in the mailbox: a list of addresses with buttons to edit, make a new password and switch off, and a button to create a new address."></figure>
+  <p class="under">Administrators manage addresses in the same mailbox. Changes ask for the password again.</p>
+</div></section>
+
+<section id="install"><div class="wrap">
+  <div class="head"><h2>One line to start</h2><p>It installs for your user only, asks for no password, and starts nothing by itself.</p></div>
+  <div class="cmd"><code>curl -fsSL https://raw.githubusercontent.com/Abhishek-Punhani/ownmail/main/install.sh | sh</code><button class="btn" type="button">Copy</button></div>
+  <p class="need">There is no ready-made release yet, so for now this builds Ownmail on your computer. That needs <a href="https://go.dev/dl">Go</a>.</p>
+  <ol class="steps">
+    <li><b>1</b><h3>Play with it</h3><p><code>ownmail dev</code> runs a test server on your computer. It catches all mail, and nothing goes out.</p></li>
+    <li><b>2</b><h3>Launch a real one</h3><p><code>ownmail launch</code> asks for your domain and your cloud, and shows what it will make. Your cloud charges you for the server.</p></li>
+    <li><b>3</b><h3>Add your people</h3><p>Open the mailbox, choose People, and create the first address. You get a password to hand over.</p></li>
+  </ol>
+</div></section>
+
+<section id="security"><div class="wrap">
+  <div class="head"><h2>What protects you, and what does not</h2><p>Nobody outside the project has reviewed the security yet. All tests so far were our own.</p></div>
+  <div class="safe">
+    <div><h3>How it protects you</h3><ul>
+      <li>We killed the server again and again while mail was arriving. No confirmed mail was lost.</li>
+      <li>The AI limits are on the server, not in the AI. There is no command to send, and no way to pick another recipient.</li>
+      <li>An allowed sender must be proven. A forged name does not open the firewall.</li>
+      <li>A stolen browser session cannot add people or passwords, because that needs the password again.</li>
+    </ul></div>
+    <div class="limits"><h3>Know the limits</h3><ul>
+      <li>Whoever controls the server while your mail is unlocked can read it.</li>
+      <li>An administrator can make a password for another mailbox and read it. The owner of that mailbox gets a mail about it.</li>
+      <li>Mail that your AI app reads also goes to the company behind that AI.</li>
+      <li>New servers have no reputation, so your first mails can land in spam elsewhere.</li>
+    </ul></div>
+  </div>
+</div></section>
+
+<section id="faq"><div class="wrap">
+  <div class="head"><h2>Good to know</h2></div>
+  <div class="faq">
+    <details open><summary>Can I use it for my real mail?</summary><p>Not yet. Use a subdomain and test mail. One test server has received and answered real mail on the open internet, but nobody outside has reviewed the security.</p></details>
+    <details><summary>What if I forget my passphrase?</summary><p>You get a recovery key at setup. Write it on paper. Without both, the vault stays closed, and nobody can open it for you. A phone that is signed in can still read its own mailbox.</p></details>
+    <details><summary>Does it work with my phone's mail app?</summary><p>It speaks IMAP and SMTP, which mail apps use. We tested with programs so far, not with real phones.</p></details>
+    <details><summary>What does it cost?</summary><p>The program costs nothing. You pay your cloud for a small server, and your domain.</p></details>
+    <details><summary>How do I remove it?</summary><p>Run the install command again, ending in <code>sh -s uninstall</code> instead of <code>sh</code>. It removes the program and leaves your mail and keys alone.</p></details>
+  </div>
+</div></section>
+</main>
+
+<footer><div class="wrap">
+  <span>This page loads nothing from other companies and does not track you.</span>
+  <span><a href="https://github.com/Abhishek-Punhani/ownmail">Source</a><a href="https://github.com/Abhishek-Punhani/ownmail/issues">Report a problem</a></span>
+</div></footer>
+</body>
+</html>
