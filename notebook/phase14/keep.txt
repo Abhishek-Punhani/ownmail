@@ -1,0 +1,4 @@
+  lifecycle {
+    prevent_destroy = true # your mail is on its disk
+    ignore_changes  = [user_data, image, ssh_keys]
+  }

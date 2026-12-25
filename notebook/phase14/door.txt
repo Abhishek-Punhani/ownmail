@@ -1,0 +1,2 @@
+  a := []string{"-F", "/dev/null", "-i", l.file("key"), "-o", "IdentitiesOnly=yes", "-o", "UserKnownHostsFile=\"" + l.file("known_hosts") + "\"", "-o", "GlobalKnownHostsFile=/dev/null",
+    "-o", "HostKeyAlias=ownmail", "-o", "StrictHostKeyChecking=yes", "-o", "PasswordAuthentication=no", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=15"}

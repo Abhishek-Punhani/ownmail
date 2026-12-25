@@ -1,0 +1,4 @@
+  if c := a.have.Load(); c != nil {
+    return c, nil
+  }
+  return a.spare, nil

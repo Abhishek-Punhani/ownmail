@@ -1,0 +1,91 @@
+\chapter{Phase 12, second part: one command for everything}
+
+\section{What was built}
+\begin{itemize}[nosep]
+\item \textbf{\code{ownmail launch}}: you give your domain, a Cloudflare token and the login of your cloud. It rents the server, sets the DNS entries, installs the program, and gives you an address and a password.
+\item \textbf{Terraform files} for Hetzner, AWS, Google Cloud and Azure (\code{deploy}). They also work without our command.
+\item \textbf{Certificates by themselves} from Let's Encrypt (\code{-auto-cert}).
+\item \textbf{\code{ownmail remote}}: runs a command on the server from your own computer.
+\end{itemize}
+
+\section{The concepts}
+\subsection{Describe, do not click}
+In Terraform you write down what should exist: one server, one address, four open doors. Terraform compares this with what is there and makes only the difference. So the same command works for the first start, for repairs and for changes.
+
+It remembers what it made in a file, the \textbf{state}. Without this file it would not know that the server is yours, and would rent a second one. That is why you should copy the folder \code{\textasciitilde/.ownmail}.
+
+\subsection{A circle that needs two steps}
+Other mail servers check that name and address point to each other. The entry for the name (A) needs the address, and the opposite entry (PTR) may only be set when the name can be seen. So Terraform runs twice, and in between we wait.
+
+\subsection{How does the certificate company know that it is you?}
+It visits your server on port 443 and expects a secret sign there, which only the owner of the server can place. This is the \textbf{ACME} protocol.
+
+\subsection{The first handshake}
+SSH usually asks at the first visit: ``I do not know this server, go on?'' Everybody says yes, also when somebody sits in between. We choose the server's first key ourselves and give it to the cloud. So we know from the first moment whom we talk to.
+
+\section{How it is implemented}
+\subsection{Three ways to set DNS}
+Cloudflare goes through Terraform. For Vercel we talk to its API ourselves and remember the number of each entry we made, so removing deletes these and nothing else. Everywhere else you copy a list, and we check it.
+
+We ask the domain's own name servers, not the usual public ones. A public server remembers for up to hours that a name did not exist. If we asked it too early, your new entry would stay hidden, and mail would not arrive although everything is right.
+
+Many domains also answer for \emph{every} unknown name (an entry for \code{*}). So we ask for a random name, too. If the answer is the same, nothing real is in our way.
+
+\subsection{Why the mail server cannot run at Vercel}
+Mail arrives on port 25 as a conversation that another server begins, and it must be stored on a disk. Vercel passes on web requests and stops the program after the answer. Its rules also forbid using it as a proxy, so the mailbox does not go through it either.
+
+\subsection{Terraform must not delete your mail}
+\lstinputlisting{phase14/keep.txt}
+Some small changes, such as a newer system image, would make Terraform delete the server and make a new one. Here it refuses. Only \code{ownmail launch -remove} can do it, after you type the domain.
+
+\subsection{Only one server is the right one}
+\gocode{phase14/door.txt}{launch.go}
+The first key travelled through the cloud, so the cloud could have seen it. The server therefore makes a second one, tells us its public half over the protected line, and the first key is thrown away. But only after the second one has worked: otherwise we could lock ourselves out. My first version got this wrong, and the test found it.
+
+\subsection{Always an answer, never a question}
+\gocode{phase14/cert.txt}{autocert.go}
+Let's Encrypt allows only a few tries. If every visitor could cause one, strangers could use them up. So one loop asks, and visitors get what is there.
+
+\section{Edge cases}
+\begin{longtable}{@{}L{58mm}L{92mm}@{}}
+\toprule Case & What happens and why\\\midrule\endhead
+The domain has mail already & Nothing is made. We look before Terraform does, because Terraform would add our entries next to the old ones, and mail would get lost\\
+The cloud fails halfway & Run the command again. It does only the rest\\
+Tokens & They go to Terraform as environment variables, not into files or commands\\
+Passphrase and recovery key & Typed and shown only on your computer. The server gets the locked vault, and the passphrase once, over SSH, to open it\\
+Running it again & Updates the program. Vault and mail stay\\
+Your own address changes & The door for repairs is open only for your address. Running the command again moves it\\
+Other vault on the server & Nothing is changed\\
+\bottomrule
+\end{longtable}
+
+\section{How it was attacked}
+\begin{longtable}{@{}L{48mm}L{98mm}@{}}
+\toprule Test & How it works, and the result\\\midrule\endhead
+Four clouds & Terraform's own test mode with pretend clouds. Only ports 25, 443, 465 and 993 are open to everybody, and port 22 only to you\\
+Whole launch & The real command with a pretend Terraform and Cloudflare, and a real Linux system in a container, reached over real SSH. All 22 checks passed\\
+Wrong server & Another server answered at our address. It got nothing\\
+Search for secrets & Tokens and passphrase were searched in all files on both sides: none found\\
+DNS by hand & A pretend name server of our own. A wrong address, missing entries and an entry for \code{*} were all told apart\\
+Vercel & A pretend Vercel with other entries in it. Five were added, a second run added none, and removing left the others as they were\\
+Certificate & A small certificate authority of our own visited the server and checked the sign. Strangers with odd names caused no request\\
+\bottomrule
+\end{longtable}
+
+\begin{limit}{Not tested yet}
+No real cloud was used, so the first start of a real server, the real Let's Encrypt and the default server sizes are unproven. Vercel was never asked for real. The full launch was tested with the Hetzner questions only.
+
+The folder \code{\textasciitilde/.ownmail} holds a key that opens the server. Whoever has it can control the server.
+\end{limit}
+
+\section{Check yourself}
+\begin{enumerate}[nosep]
+\item Why do we look at the DNS entries ourselves, although Terraform makes a plan, too?
+\item Why is the reverse entry made in a second step?
+\end{enumerate}
+\begin{idea}{Answers}
+\begin{enumerate}[nosep]
+\item Terraform only knows what it made. It does not see that Google already receives your mail.
+\item Clouds allow it only if the name already points to the address. Otherwise anybody could claim your name.
+\end{enumerate}
+\end{idea}
