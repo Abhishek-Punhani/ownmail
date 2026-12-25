@@ -1,0 +1,35 @@
+[Unit]
+Description=ownmail, a mail server
+After=network-online.target
+Wants=network-online.target ownmail-gate.service
+
+[Service]
+User=ownmail
+WorkingDirectory=/srv/ownmail
+ExecStart=/usr/local/bin/ownmail serve -wait -dir /srv/ownmail/data -listen :25 -submit :465 -imap :993 -web 127.0.0.1:2582 -web-gate /etc/ownmail/core -auto-cert -api "" -dashboard ""
+Restart=always
+RestartSec=2
+TimeoutStopSec=60
+LimitNOFILE=65536
+UMask=0077
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/srv/ownmail /tmp
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallFilter=@system-service
+SystemCallArchitectures=native
+# Clouds answer questions about the server at this address. A mail server needs none of them.
+IPAddressDeny=169.254.169.254
+
+[Install]
+WantedBy=multi-user.target
