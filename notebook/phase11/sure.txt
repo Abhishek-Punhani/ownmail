@@ -1,0 +1,14 @@
+func (s *Server) sure(next func(http.ResponseWriter, *http.Request, *session)) http.HandlerFunc {
+	return s.only(func(w http.ResponseWriter, r *http.Request, x *session) {
+		s.mu.Lock()
+		ok := time.Since(x.proved) < fresh
+		s.mu.Unlock()
+		if !ok {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusForbidden)
+			w.Write([]byte(`{"error":"Type your device password first.","prove":true}`))
+			return
+		}
+		next(w, r, x)
+	})
+}

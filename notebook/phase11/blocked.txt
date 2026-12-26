@@ -1,0 +1,7 @@
+func (s *state) blocked(target, ip, addr string) bool {
+	// Address rules also count for mail from this computer: behind a local forwarder, such as
+	// the one of Docker, all mail seems to come from here.
+	return slices.ContainsFunc(s.Wall.Rules, func(r Rule) bool {
+		return r.Do == Block && (r.For == "" || r.For == target) && (fits(r.Who, addr) || !local(ip) && inNet([]string{r.Who}, ip))
+	})
+}

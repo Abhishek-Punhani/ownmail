@@ -1,0 +1,106 @@
+\chapter{Phase 11: people, groups and a firewall}
+
+\section{What was built}
+\begin{itemize}[nosep]
+\item \textbf{A list of people} (\code{internal/office}): mailboxes, extra names, groups, roles, and switching off or deleting.
+\item \textbf{A firewall for mail} (\code{internal/office/wall.go}): who may write to us, to whom we may write, and from where devices may sign in.
+\item \textbf{A record} of what administrators did, locked like the mail.
+\item \textbf{The screens} for all this in the mailbox, which got a new design.
+\item \textbf{An installer} (\code{install.sh}) and a new homepage (\code{docs}).
+\end{itemize}
+
+\section{The concepts}
+\subsection{One list, asked every time}
+Until now, the mailboxes stood in a setting that was read once at the start. Now every door (receiving, phones, browser, AI apps, sending) asks the same living list for each mail and each sign-in. So a person who is switched off is out at once. A copy of the list in each part would be faster to read, but copies go out of date.
+
+\subsection{Who guards the guard?}
+There are three roles. The \textbf{owner} may do everything. An \textbf{admin} manages members, but cannot make another admin or touch the owner. A \textbf{member} has only a mailbox. Two rules prevent accidents: the last owner cannot be removed, and a firewall change that would lock out the person making it is refused.
+
+\subsection{A cookie is not a person}
+A browser stays signed in for weeks. Somebody who steals its cookie, or sits down at an open laptop, looks like you. For reading mail we accept that. For adding people we do not: the password must be typed again, and that counts for ten minutes. This is called \textbf{step-up authentication}.
+
+\subsection{Firewall and spam filter are two questions}
+The firewall asks: \emph{may this sender write to us at all?} The spam filter asks: \emph{is this mail bad?} The firewall stands in front and can only turn a yes into a no. A mail from an allowed sender is still judged by the filter. So no rule can weaken it.
+
+\subsection{Blocking believes, allowing does not}
+Anybody can write any name in the From line. That leads to two different rules:
+\begin{itemize}[nosep]
+\item To \textbf{block}, the claimed name is enough. Who pretends to be a blocked sender is not welcome either.
+\item To \textbf{allow}, the name must be proven by SPF or DKIM (phase 2). Otherwise a forger would only need to guess who is on your list.
+\end{itemize}
+If a sender is both blocked and allowed, blocking wins.
+
+\section{How it is implemented}
+\subsection{Is the author proven?}
+\gocode{phase11/proven.txt}{wall.go}
+\code{proven} is the domain that phase 2 has proven. It must be the same as the domain in the From line. A proof for \code{evil.test} says nothing about a mail ``from'' \code{bank.test}.
+
+\subsection{Is the sender blocked?}
+\gocode{phase11/blocked.txt}{wall.go}
+Rules for a network do not count for mail from this computer, but rules for names do. See the mistakes below for the reason.
+
+\subsection{Type your password first}
+\gocode{phase11/sure.txt}{admin.go}
+The answer \code{prove} tells the page to ask for the password and then to repeat the request. The office checks the rights once more after that.
+
+\subsection{Several people, one mail}
+A mail server takes a mail with one yes or no for all recipients. But the firewall may say yes for Ann and no for Bob. So the server answers ``452, send it separately'' for a recipient with other rules, and the sender comes back with a second copy. This is normal in SMTP.
+
+\subsection{Deleting in an order that survives a crash}
+Deleting needs the mailbox to be switched off first. Then the mail goes, and only then the name. If the server is killed in between, the name is still there and you delete again. In the other order, the mail of a ghost would stay on the disk, and the next person with the same name could get it.
+
+\subsection{A list that must be readable while locked}
+After a restart the vault is closed, but new mail must still find its mailbox. So this list is not locked, only \textbf{sealed}: a checksum that needs the vault's key. Whoever changes the file can do so, but at the next opening the seal does not fit, and the server says so in its log and in the record.
+
+\section{Edge cases}
+\begin{longtable}{@{}L{58mm}L{92mm}@{}}
+\toprule Case & What happens and why\\\midrule\endhead
+Mail to a group and to one of its members & One copy\\
+Forged mail to a closed group & Refused: being a member must be proven\\
+Deleted name is used again & A fresh, empty mailbox. Old passwords, rules and group places are gone\\
+\code{../x} as a name & Refused, because names become folders\\
+Only listed senders, and somebody reports abuse & \code{abuse} and \code{postmaster} stay open, as the mail rules demand\\
+A mailbox that is only for inside mail in an open group & Refused, because outside mail would reach it through the group\\
+Admin makes a password for another mailbox & Possible, but recorded, and the person gets a mail about it\\
+The record cannot be written & Then the change does not happen either\\
+Installer download breaks off & The last line starts everything, so half a script does nothing\\
+\bottomrule
+\end{longtable}
+
+\section{How it was attacked}
+\begin{longtable}{@{}L{48mm}L{98mm}@{}}
+\toprule Test & How it works, and the result\\\midrule\endhead
+Running server & A script adds people, groups and rules, sends good and forged mail, and signs in as a phone. 29 checks passed\\
+Stolen cookie & Requests with a valid cookie but without the password, with another person's password, from a foreign website, and after ten minutes: nothing changed\\
+Climbing up & A member and an admin try every action above their role: refused. A role that is taken away ends in the open browser at once\\
+Killed 40 times & While a script added, switched off and deleted people. 71 confirmed new ones were there, 58 confirmed deleted ones were gone with their mail, and each was in the record\\
+Changed list on the disk & A member was made owner in the file. The next opening reported it\\
+Random input & 417\,000 made-up senders against ``only listed'': no crash, nobody got in without a proof\\
+Installer & In an empty home folder: built from source, from a pretend release, with a damaged file (refused), and cut in half (did nothing)\\
+\bottomrule
+\end{longtable}
+
+\section{Mistakes made on the way}
+\begin{itemize}
+\item \textbf{A hole in the firewall.} Mail from this computer skipped all block rules, because I thought of it as our own. But behind a local forwarder, such as Docker's, all mail seems to come from this computer. The block list would have been off without a word. The test on the running server found it.
+\item \textbf{An empty form.} The browser reports ``closed'' a moment late. When a second form opened quickly, that late message emptied it. Now the page closes its forms itself.
+\end{itemize}
+
+\begin{limit}{What it cannot do}
+Behind a forwarder or tunnel on the same computer, the server does not see the real network of a visitor. Then rules for networks, and ``sign in only from'', cannot work. Groups hold only people of this server.
+\end{limit}
+\begin{limit}{Who can still read}
+The vault opens all mailboxes for whoever runs the server. Roles limit what people do in the browser, not what somebody with the server and the passphrase can do.
+\end{limit}
+
+\section{Check yourself}
+\begin{enumerate}[nosep]
+\item Why is the claimed name enough to block somebody, but not enough to let somebody in?
+\item Why does the mail go first and the name last when a mailbox is deleted?
+\end{enumerate}
+\begin{idea}{Answers}
+\begin{enumerate}[nosep]
+\item A lie can only hurt the liar when we block. When we allow, a lie would open the door.
+\item After a crash, the name is still there, so you can finish. Otherwise mail would be left that belongs to nobody.
+\end{enumerate}
+\end{idea}
