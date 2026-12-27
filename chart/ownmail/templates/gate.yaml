@@ -1,0 +1,133 @@
+{{- if and .Values.web.enabled .Values.gate.enabled }}
+{{- $name := include "ownmail.name" . }}
+{{- if not .Values.gate.linkSecrets }}
+{{- /* Each side gets its own key and the certificate of the other side. Later upgrades keep them. */}}
+{{- $core := lookup "v1" "Secret" .Release.Namespace (printf "%s-link-core" $name) }}
+{{- $gate := lookup "v1" "Secret" .Release.Namespace (printf "%s-link-gate" $name) }}
+{{- $c := dict }}{{ $g := dict }}
+{{- if and $core $gate }}
+{{- $c = $core.data }}{{ $g = $gate.data }}
+{{- else }}
+{{- $a := genSelfSignedCertWithKey "ownmail core" nil nil 36500 (genPrivateKey "ecdsa") }}
+{{- $b := genSelfSignedCertWithKey "ownmail gate" nil nil 36500 (genPrivateKey "ecdsa") }}
+{{- $c = dict "core.key" (b64enc $a.Key) "core.crt" (b64enc $a.Cert) "gate.crt" (b64enc $b.Cert) }}
+{{- $g = dict "gate.key" (b64enc $b.Key) "gate.crt" (b64enc $b.Cert) "core.crt" (b64enc $a.Cert) }}
+{{- end }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $name }}-link-core
+  labels: {{- include "ownmail.labels" . | nindent 4 }}
+data: {{- toYaml $c | nindent 2 }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $name }}-link-gate
+  labels: {{- include "ownmail.labels" . | nindent 4 }}
+data: {{- toYaml $g | nindent 2 }}
+---
+{{- end }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-web
+  labels: {{- include "ownmail.labels" . | nindent 4 }}
+spec: # only for the gate; the network rules and the link keep others out
+  type: ClusterIP
+  selector:
+    {{- include "ownmail.select" . | nindent 4 }}
+    app.kubernetes.io/component: mail
+  ports:
+    - {name: web, port: 2582, targetPort: web}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}-gate
+  labels: {{- include "ownmail.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "ownmail.select" . | nindent 6 }}
+      app.kubernetes.io/component: gate
+  template:
+    metadata:
+      labels:
+        {{- include "ownmail.labels" . | nindent 8 }}
+        app.kubernetes.io/component: gate
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      {{- with .Values.gate.runtimeClassName }}
+      runtimeClassName: {{ . }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10002 # not the user of the mail
+        runAsGroup: 10002
+        fsGroup: 10002
+        seccompProfile: {type: RuntimeDefault}
+      {{- if ne .Values.service.type "ClusterIP" }}
+      # Both answer at one public address, and that address leads to one node only.
+      affinity:
+        podAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels:
+                  {{- include "ownmail.select" . | nindent 18 }}
+                  app.kubernetes.io/component: mail
+      {{- end }}
+      containers:
+        - name: gate
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: [gate, "-listen=:2583", "-to={{ $name }}-web:2582", -link=/link, -log=json]
+          ports:
+            - {name: https, containerPort: 2583}
+          readinessProbe:
+            tcpSocket: {port: https}
+            periodSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources: {{- toYaml .Values.gate.resources | nindent 12 }}
+          volumeMounts:
+            - {name: link, mountPath: /link, readOnly: true}
+      volumes:
+        - name: link
+          secret: {secretName: {{ if .Values.gate.linkSecrets }}{{ .Values.gate.linkSecrets.gate }}{{ else }}{{ $name }}-link-gate{{ end }}, defaultMode: 0440}
+      {{- with .Values.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- if .Values.networkPolicy.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}-gate
+  labels: {{- include "ownmail.labels" . | nindent 4 }}
+spec: # from here, a burglar reaches the mailbox page and the names of services, nothing else
+  podSelector:
+    matchLabels:
+      {{- include "ownmail.select" . | nindent 6 }}
+      app.kubernetes.io/component: gate
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports: [{port: https}]
+  egress:
+    - ports: [{port: web}]
+      to:
+        - podSelector:
+            matchLabels:
+              {{- include "ownmail.select" . | nindent 14 }}
+              app.kubernetes.io/component: mail
+    - ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
+{{- end }}
+{{- end }}
