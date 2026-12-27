@@ -1,0 +1,97 @@
+\chapter{The gate: a login in its own container}
+
+\section{What was built}
+\begin{itemize}[nosep]
+\item \textbf{A gate} (\code{ownmail gate}, \code{internal/gatehouse}): a login that stands before the mailbox page. Without a pass, no request reaches the mailbox.
+\item \textbf{A container of its own} for it in Kubernetes, and a Linux user of its own on a single server.
+\item \textbf{Passes} (\code{ownmail pass add NAME}), one for each person.
+\end{itemize}
+
+\section{The concepts}
+\subsection{A login page is a door, too}
+Before you sign in, the login page already reads what you send: addresses, headers, cookies. A mistake in that code can be used by people without any password. So professionals ask two questions: who may enter, and \emph{what lies behind the door if it breaks?}
+
+\subsection{Blast radius}
+The \textbf{blast radius} is everything that an attacker gets with one successful break-in. Until now, login, mail and the open vault were one program. Its blast radius was everything. We cannot promise that code has no mistakes. We can decide what lies next to it.
+
+\subsection{Privilege separation}
+The part that strangers can touch gets no power, and the part with power is not touched by strangers. OpenSSH and the mail server Dovecot are built like this. The strong part does not \emph{trust} the weak one: it checks again.
+
+\subsection{Both sides show a certificate}
+On a normal website, only the server proves who it is. Between gate and mailbox, both do. This is called \textbf{mutual TLS}. We first planned a signed pass for each visit. But a pass can be copied, and a connection cannot: whoever shows a certificate must also own its secret key.
+
+\subsection{Two passwords, two questions}
+The gate asks: may you see this page at all? The mailbox asks: whose mail may you read? A broken gate can lie about the first answer. It cannot answer the second.
+
+\section{How it is implemented}
+\subsection{Only this one certificate}
+\gocode{gate/link.txt}{link.go}
+We do not ask an authority, and names do not count. The certificate must be the same, byte by byte. Each side has made its own key, and each knows only the certificate of the other.
+
+\subsection{The mailbox checks again}
+\gocode{gate/inside.txt}{inside.go}
+\code{known} looks whether the pass still exists, at every request. So removing a pass ends the open browsers at once. The gate also tells the network address of the visitor, because the firewall needs it.
+
+\subsection{A gate without memory}
+\gocode{gate/mac.txt}{gate.go}
+The gate stores no list of visitors. The cookie itself says ``pass 7, until Friday'', with a seal (\textbf{HMAC}) that only the gate can make. A changed cookie has a wrong seal. After a restart, everybody is still in. The passwords lie in the mail server, scrambled, and the gate only asks ``is this right?''.
+
+\subsection{Private questions on their own connection}
+The gate needs two answers from the mail server: is this password right, and what is the website's certificate? A visitor must never reach these questions. They do not travel beside the visitors' requests, but on connections of their own. The purpose is fixed when the connection starts.
+
+\subsection{What each container may do}
+\begin{longtable}{@{}L{44mm}L{50mm}L{50mm}@{}}
+\toprule & Gate & Mail server\\\midrule\endhead
+Reached from & the internet, port 443 & mail ports; the page from the gate only\\
+May talk to & the mailbox page, DNS & mail servers, DNS\\
+Disk & none & mail, vault\\
+Secrets & its half of the link & everything else\\
+User & 10002 & 10001\\
+\bottomrule
+\end{longtable}
+
+\section{Edge cases}
+\begin{longtable}{@{}L{58mm}L{92mm}@{}}
+\toprule Case & What happens and why\\\midrule\endhead
+Gate dies & Mail still arrives and phones still work: they use other doors\\
+Mail server restarts & The gate stays closed to strangers and tells people with a pass to wait\\
+Visitor writes our secret headers himself & They are removed, and the true ones are set after that\\
+Let's Encrypt wants a proof on port 443 & The gate fetches the proof from the mail server\\
+Company sign-in sends you back from another website & The cookie is ``Lax'', so the browser brings it along\\
+Helm upgrade & The keys of the link stay. Otherwise the mail server would restart and the vault would close\\
+Mail and gate share one public address & Each port finds the container that has it. Both must run on the same machine of the cluster\\
+\bottomrule
+\end{longtable}
+
+\section{How it was attacked}
+\begin{longtable}{@{}L{48mm}L{98mm}@{}}
+\toprule Test & How it works, and the result\\\midrule\endhead
+Strangers & 9 addresses with 4 kinds of request, forged headers and forged cookies. A counter in the mailbox stayed at zero\\
+Going around & Speaking to the mailbox page directly: without a certificate, with a foreign one, and with a copy of the right one but another key. All refused\\
+False mail server & The gate meets a server with another certificate. It hangs up before it sends the password\\
+Gate taken over & A script gets the gate's folder, its key and a true pass number. It asked seven questions for mail: all refused. Its files held no passwords and no mail\\
+Same, in Kubernetes & A container with a shell takes the gate's place in a small cluster. It could reach the mailbox page, but no mail port and not the internet. Another container could not reach the page\\
+Same, on Linux & As the gate's user: mail, vault, the other key and the memory of the mail server are closed\\
+Restarts & Gate and server were killed in turn. People with a pass stayed in\\
+Guessing & 40 tries at once: 5 at a time are looked at, the rest is sent away\\
+\bottomrule
+\end{longtable}
+
+\begin{limit}{What a burglar in the gate still gets}
+Everything that passes through while they are inside: passwords that are typed and mail that is opened. In the test, the script could read the mailbox of a person whose cookie it had seen. They can also lie about the network address of a visitor. And they get the website's certificate, so replace it after a break-in.
+\end{limit}
+\begin{limit}{What stays as it was}
+Receiving mail, phones, vault and mailbox are still one program. A mistake in the code that receives mail would reach the vault. Splitting that off is the next step. Containers also share one kernel, so a mistake in the kernel breaks the wall. A sandbox such as gVisor (\code{gate.runtimeClassName}) or a second machine is stronger. And Kubernetes always lets a container talk to its own machine; the gate has no login there.
+\end{limit}
+
+\section{Check yourself}
+\begin{enumerate}[nosep]
+\item The gate has checked you already. Why does the mailbox ask for its own password?
+\item Why do the passwords for the gate not lie in the gate?
+\end{enumerate}
+\begin{idea}{Answers}
+\begin{enumerate}[nosep]
+\item A gate that was taken over can let anybody through. The second password is checked where the burglar is not.
+\item Whoever breaks into the gate would find them. So they find only a key that lets them ask questions.
+\end{enumerate}
+\end{idea}

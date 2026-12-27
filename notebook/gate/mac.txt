@@ -1,0 +1,5 @@
+func (g *Gate) mac(s string) string {
+	h := hmac.New(sha256.New, g.key)
+	h.Write([]byte(s))
+	return base64.RawURLEncoding.EncodeToString(h.Sum(nil))
+}

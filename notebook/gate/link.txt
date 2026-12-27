@@ -1,0 +1,6 @@
+VerifyConnection: func(s tls.ConnectionState) error {
+	if len(s.PeerCertificates) == 0 || !bytes.Equal(s.PeerCertificates[0].Raw, p.Bytes) {
+		return errors.New("this is not the other half of the link")
+	}
+	return nil
+},

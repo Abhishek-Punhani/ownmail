@@ -1,0 +1,9 @@
+if !s.Passes.known(r.Header.Get(guest)) {
+	w.Header().Set(state, "out")
+	http.Error(w, "refused", http.StatusUnauthorized)
+	return
+}
+r.RemoteAddr = net.JoinHostPort(ip.Unmap().String(), "0")
+r.Header.Del(visitor)
+r.Header.Del(guest)
+s.App.ServeHTTP(w, r)
