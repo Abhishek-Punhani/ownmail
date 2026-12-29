@@ -1,0 +1,3 @@
+rest := slices.DeleteFunc(all, func(a item) bool {
+	return a.Folder == start.Folder && a.UID == start.UID || about(a.Subject) != subject
+})

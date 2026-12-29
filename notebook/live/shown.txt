@@ -1,0 +1,29 @@
+func (p *part) shown(design bool) (out []*part) {
+	if p.typ == "multipart" && p.sub == "alternative" {
+		var other []*part
+		for i := range p.kids {
+			k := p.kids[i]
+			if design {
+				k = p.kids[len(p.kids)-1-i] // the sender puts the richest last
+			}
+			l := k.shown(design)
+			if len(l) == 0 || strings.TrimSpace(l[0].string()) == "" {
+				continue
+			}
+			if k.hasPage() == design {
+				return l
+			}
+			if other == nil {
+				other = l
+			}
+		}
+		return other
+	}
+	for _, k := range p.kids {
+		out = append(out, k.shown(design)...)
+	}
+	if p.readable() {
+		out = append(out, p)
+	}
+	return out
+}

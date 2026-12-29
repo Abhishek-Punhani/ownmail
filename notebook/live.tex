@@ -1,0 +1,74 @@
+\chapter{The first real launch, and a mailbox worth reading}
+On 29 December the server ran on the real internet for the first time: at Google Cloud, with a subdomain, a real certificate, a mail from Gmail coming in and an answer going out. This chapter tells what broke, and what the mailbox learned from its first real mails.
+
+\section{What reality broke}
+\begin{longtable}{@{}L{48mm}L{102mm}@{}}
+\toprule What we saw & Why, and what changed\\\midrule\endhead
+``Connection timed out'' at the door for repairs & The firewall let in one address, but the internet provider moves its customers between several. \code{-ssh-from} now takes a small network and is remembered\\
+``Permission denied'' in our own folder & The program entered a folder that only the mail server may open. The test had run as administrator, who may open everything. The test now runs as a normal user, and the old program fails it\\
+Mail to Gmail cannot leave & Google Cloud blocks outgoing port 25, which mail servers use between each other. No setting of ours changes that. \code{ownmail sending} now sets a sending service while the server runs, and tries the login first\\
+A designed mail was shown twice, as bare text & Mails often hold the same text in two versions. We glued them together\\
+\bottomrule
+\end{longtable}
+
+\section{Concepts}
+\subsection{One mail, two versions}
+A mail can hold a plain text and a designed page and say: ``these are alternatives''. The richest stands last. A reader has to choose one.
+\gocode{live/shown.txt}{page.go}
+The spam filter still reads \emph{all} versions. A scam could otherwise hide in the version that the filter skips.
+
+\subsection{Showing a stranger's page}
+A designed mail is a web page written by a stranger. It could try to run code in our mailbox, to look like our own buttons, or to load a picture that tells the sender ``it was opened now''. Four walls stand around it:
+\begin{enumerate}[nosep]
+\item \textbf{Written anew.} We read the page and write a new one, using only tags and attributes from a short list. We never copy and remove, because whoever removes has to know every trick.
+\item \textbf{A sealed frame.} The browser treats it as a website of its own. It cannot see our page or our cookie.
+\item \textbf{No code.} The browser is told to run nothing in it.
+\item \textbf{No loading.} Pictures from outside stay off until you ask for them.
+\end{enumerate}
+\lstinputlisting{live/csp.txt}
+In mail that raised doubts, or lies in Spam, the text comes first, and links and pictures stay off even in the design.
+
+\subsection{What holds a conversation together}
+Every mail has a number, the Message-ID. An answer names the numbers of the mails before it. So we begin with one mail, collect the numbers it knows, and add every mail that shares one, until none is left.
+\gocode{live/thread.txt}{thread.go}
+Anybody can write such numbers into a mail. So the subject must match too, each mail keeps its own sender check, and mail that the filter put aside never joins.
+
+\section{Edge cases}
+\begin{longtable}{@{}L{58mm}L{92mm}@{}}
+\toprule Case & What happens and why\\\midrule\endhead
+Empty plain version & The text is taken from the designed one\\
+A logo inside the mail & Shown, if it really is a picture. We look at its bytes, not at its name\\
+A link says one address and leads to another & Pointing at it shows the true address\\
+Same subject by chance & Not a conversation: no number is shared\\
+A sending service changes our Message-ID & Answers may then name a number that we do not know. They join only if they also name an older mail\\
+Very large mailbox & We search for two seconds. Older mails may then be missing from a conversation\\
+\bottomrule
+\end{longtable}
+
+\section{How it was attacked}
+\begin{longtable}{@{}L{48mm}L{98mm}@{}}
+\toprule Test & How it works, and the result\\\midrule\endhead
+Known tricks & Over 30 pages with known tricks, such as code hidden in pictures, styles and broken tags. No code came out\\
+Random pages & 663{,}000 made-up pages. Every result was checked against the short list of what may come out: nothing else did\\
+Huge pages & One megabyte of opening tags and the like. The writer needs far less than a second for each\\
+Other visitors & Nobody, another user, another website and a separate tab asked for the page. All refused\\
+A real browser & A mail with code in it was opened. The code did not run, and the browser refused to let our own page look into the frame\\
+Forged conversation & A mail named a real number but had another subject. It stayed outside\\
+\bottomrule
+\end{longtable}
+
+\begin{limit}{Still open}
+Nobody outside the project has reviewed this. If you load pictures, the sender sees that you did, and your address on the internet. A forger who knows a number \emph{and} the subject can place a mail in a conversation; the mark ``not proven who sent this'' is then your only warning.
+\end{limit}
+
+\section{Check yourself}
+\begin{enumerate}[nosep]
+\item Why do we write the page anew instead of removing the dangerous parts?
+\item Why does the filter read both versions, although you see only one?
+\end{enumerate}
+\begin{idea}{Answers}
+\begin{enumerate}[nosep]
+\item Whoever removes must know every trick, also those of tomorrow. Whoever writes anew only has to know what is harmless.
+\item Otherwise a scammer would put the harmless text where the filter looks and the scam where you look.
+\end{enumerate}
+\end{idea}
