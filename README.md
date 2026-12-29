@@ -2,7 +2,17 @@
 
 A mail server written from scratch in Go, one stage at a time.
 
-**Do not use it for real mail yet.** It receives, checks and stores mail locked, sends mail for you and your programs, lets AI apps read it within strict limits, shows what they achieved, and reports to monitoring systems. One server has run on the real internet since 29 December 2026. It received mail from Gmail and sent an answer through a sending service. Nobody outside has reviewed the security.
+**Do not use it for real mail yet.** It receives, checks and stores mail locked, sends mail for you and your programs, lets AI apps read it within strict limits, shows what they achieved, and reports to monitoring systems. Nobody outside has reviewed the security.
+
+| On the real internet since 29 December 2026 | Not tried for real yet |
+|---|---|
+| `ownmail launch` at Google Cloud, with DNS entries added by hand | Hetzner, AWS, Azure; DNS entries through Cloudflare and Vercel |
+| A certificate from Let's Encrypt | Mail apps on phones |
+| Mail from Gmail arrived | AI apps with real mail |
+| A reply sent through a sending service (Mailjet) | Sending directly on port 25 |
+| The mailbox page behind its gate | Okta, Slack, Datadog, S3 and the other connectors |
+
+Homepage: https://abhishek-punhani.github.io/ownmail/ · How it is built, chapter by chapter: [notebook](notebook/notebook.pdf)
 
 ## Try it
 
@@ -156,7 +166,9 @@ Make a password with `./bin/ownmail device add browser`, then open http://127.0.
 
 Keys: `c` write, `/` search, `j` and `k` next and previous, `r` reply, `e` archive.
 
-The homepage is in `docs/`: plain files that load nothing from others, ready for GitHub Pages. It is not published.
+Everybody can add a photo in Settings. The server draws it anew, which also drops the place that a camera writes into the file, and stores it locked. People on the same server see it. A mail shows the photo only if the sender is proven, so a forger does not get it.
+
+The homepage is in `docs/`: plain files that load nothing from others.
 
 ## Stage 11: people, groups and the firewall
 

@@ -41,4 +41,8 @@ Next wall: a container of its own for receiving mail and for phones, so that a m
 - **Many domains (17).** Today one server takes mail for one domain. Each domain needs its own signing key, DNS entries, mailboxes, admins and firewall rules.
 - **Root sees everything (17).** The root admin manages all domains and can open any mailbox. Safeguards to keep: the password again, an audit entry, and a message to the mailbox's owner. One login that opens everything is also the best target for a thief.
 - **Monitoring (18).** Counts already go out by OpenTelemetry, tested only against a stand-in. `/metrics`, the ServiceMonitor, dashboards, traces and logs are missing. Traces and logs must not carry addresses or subjects.
-- **Order:** the first real launch, the container for receiving mail, 16, 18, 17, then the smart inbox (10).
+- **Order:** the first real launch is done. Next:
+  1. Attack the live server from outside, and try a real phone and a real AI app.
+  2. A container of its own for receiving mail, away from the vault.
+  3. Agent inboxes (16).
+  4. Kubernetes monitoring (18), many domains (17), then the smart inbox (10).
