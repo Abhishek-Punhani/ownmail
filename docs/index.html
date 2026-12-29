@@ -21,7 +21,7 @@
 <body>
 <header><div class="wrap">
   <a class="brand" href="#top"><img src="icon.svg" alt="">Ownmail</a>
-  <nav aria-label="Main"><a href="#try">Try it</a><a href="#features">Features</a><a href="#install">Install</a><a href="#security">Security</a><a href="#faq">Questions</a></nav>
+  <nav aria-label="Main"><a href="#proof">Tested</a><a href="#try">Try it</a><a href="#features">Features</a><a href="#install">Install</a><a href="#security">Security</a><a href="#faq">Questions</a></nav>
   <a class="btn" href="https://github.com/Abhishek-Punhani/ownmail">GitHub</a>
 </div></header>
 
@@ -35,7 +35,25 @@
 
 <section id="look"><div class="wrap">
   <figure class="shot"><img src="mailbox.jpg" width="1280" height="800" alt="The mailbox in a browser. A mail that claims to be from a bank is open. The page says that the sender is not proven, that a link leads to a different address, and that the mail hides text."></figure>
-  <p class="under">The mailbox, with made-up mail. It tells you when a sender is not proven, and where a link really goes.</p>
+  <p class="under">The mailbox, with made-up mail. It tells you when a sender is not proven, and where a link really goes. Replies stand together as one conversation.</p>
+</div></section>
+
+<section id="proof"><div class="wrap">
+  <div class="head"><h2>Running on a real domain</h2><p>Since 29 December 2026, Ownmail has run on a small Google Cloud server with a domain of its own. That is a first test, not a long record.</p></div>
+  <div class="safe">
+    <div><h3>Works on the internet</h3><ul>
+      <li>One command rented the server and installed Ownmail.</li>
+      <li>It got a trusted certificate from Let’s Encrypt.</li>
+      <li>Mail from Gmail arrived in the mailbox.</li>
+      <li>A reply went out through a sending service (Mailjet).</li>
+    </ul></div>
+    <div class="limits"><h3>Not tried for real yet</h3><ul>
+      <li>Mail apps on phones, and AI apps with real mail.</li>
+      <li>Hetzner, AWS and Azure. We tested their setup with stand-ins.</li>
+      <li>Sending directly, without a service. Google Cloud blocks the port for it.</li>
+      <li>An attack or a review by somebody outside the project.</li>
+    </ul></div>
+  </div>
 </div></section>
 
 <section id="try"><div class="wrap">
@@ -53,7 +71,7 @@
   <div class="cards">
     <article class="card"><svg viewBox="0 0 24 24"><path d="M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3"/></svg><h3>Locked on the disk</h3><p>Each mail has its own key, with encryption designed to resist quantum computers. A stolen disk shows no mail.</p></article>
     <article class="card"><svg viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.500-3.500 7.500-8 9-4.500-1.500-8-4.500-8-9V6zM8.500 12l2.500 2.500 4.500-5"/></svg><h3>A firewall for mail</h3><p>Block a sender, a domain or a network. Or let in only people you list. It works in front of the spam filter, never instead of it.</p></article>
-    <article class="card"><svg viewBox="0 0 24 24"><path d="M9 11a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7zM3 20c0-4 2.500-6 6-6s6 2 6 6M16 4.500a3.500 3.500 0 0 1 0 6M18 14.500c2 .8 3 2.700 3 5.500"/></svg><h3>People and groups</h3><p>Create addresses, extra names and groups such as team@ in the browser. Every change is recorded.</p></article>
+    <article class="card"><svg viewBox="0 0 24 24"><path d="M9 11a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7zM3 20c0-4 2.500-6 6-6s6 2 6 6M16 4.500a3.500 3.500 0 0 1 0 6M18 14.500c2 .8 3 2.700 3 5.500"/></svg><h3>People and groups</h3><p>Create addresses, extra names and groups such as team@. Add a profile photo: it never appears on a forged mail.</p></article>
     <article class="card"><svg viewBox="0 0 24 24"><rect x="5" y="8" width="14" height="11" rx="2"/><path d="M12 8V4M9 13h.01M15 13h.01M2 13v2M22 13v2"/></svg><h3>AI with firm limits</h3><p>An AI app reads one inbox, without the login codes we recognise. It writes drafts, and you decide about each one.</p></article>
     <article class="card"><svg viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/></svg><h3>One password per device</h3><p>Lost your phone? Sign out only the phone, and its access ends at once.</p></article>
     <article class="card"><svg viewBox="0 0 24 24"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13.500 5l-3 14"/></svg><h3>For your programs</h3><p>Send from Node or Python with an API key. A local test server catches all mail while you build.</p></article>
@@ -67,7 +85,7 @@
 <section id="install"><div class="wrap">
   <div class="head"><h2>One line to start</h2><p>It installs for your user only, asks for no password, and starts nothing by itself.</p></div>
   <div class="cmd"><code>curl -fsSL https://raw.githubusercontent.com/Abhishek-Punhani/ownmail/main/install.sh | sh</code><button class="btn" type="button">Copy</button></div>
-  <p class="need">There is no ready-made release yet, so for now this builds Ownmail on your computer. That needs <a href="https://go.dev/dl">Go</a>.</p>
+  <p class="need">It downloads the latest <a href="https://github.com/Abhishek-Punhani/ownmail/releases">release</a> and compares its checksum.</p>
   <ol class="steps">
     <li><b>1</b><h3>Play with it</h3><p><code>ownmail dev</code> runs a test server on your computer. It catches all mail, and nothing goes out.</p></li>
     <li><b>2</b><h3>Launch a real one</h3><p><code>ownmail launch</code> asks for your domain and your cloud, and shows what it will make. Your cloud charges you for the server.</p></li>
@@ -107,7 +125,7 @@
 
 <footer><div class="wrap">
   <span>This page loads nothing from other companies and does not track you.</span>
-  <span><a href="https://github.com/Abhishek-Punhani/ownmail">Source</a><a href="https://github.com/Abhishek-Punhani/ownmail/issues">Report a problem</a></span>
+  <span><a href="https://github.com/Abhishek-Punhani/ownmail">Source</a><a href="https://github.com/Abhishek-Punhani/ownmail/blob/main/notebook/notebook.pdf">How it is built</a><a href="https://github.com/Abhishek-Punhani/ownmail/issues">Report a problem</a></span>
 </div></footer>
 </body>
 </html>
