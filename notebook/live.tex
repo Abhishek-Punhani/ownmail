@@ -33,6 +33,11 @@ Every mail has a number, the Message-ID. An answer names the numbers of the mail
 \gocode{live/thread.txt}{thread.go}
 Anybody can write such numbers into a mail. So the subject must match too, each mail keeps its own sender check, and mail that the filter put aside never joins.
 
+\subsection{A photo is a file from a stranger, too}
+A photo can carry the place where it was taken, or a script behind the picture. So the server reads the picture and draws a new, small one. A tiny file can also claim to be gigantic and fill the memory. We therefore read the size first and refuse what is too large.
+
+A mail can claim any sender. The photo of a colleague would make a forged mail look real. So it appears only if the sender is proven.
+
 \section{Edge cases}
 \begin{longtable}{@{}L{58mm}L{92mm}@{}}
 \toprule Case & What happens and why\\\midrule\endhead
@@ -53,6 +58,8 @@ Random pages & 663{,}000 made-up pages. Every result was checked against the sho
 Huge pages & One megabyte of opening tags and the like. The writer needs far less than a second for each\\
 Other visitors & Nobody, another user, another website and a separate tab asked for the page. All refused\\
 A real browser & A mail with code in it was opened. The code did not run, and the browser refused to let our own page look into the frame\\
+Photos & A picture with a hidden place and a script, one that claims 60{,}000 pixels on each side, other file types and 1.4 million random files. Nothing hidden came through, and the rest was refused\\
+Forged photo & A mail that claimed to be from a colleague arrived beside a real one. Only the real one showed the photo\\
 Forged conversation & A mail named a real number but had another subject. It stayed outside\\
 \bottomrule
 \end{longtable}
