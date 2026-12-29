@@ -83,7 +83,7 @@ func (e *env) staff() {
 					}
 				}
 			}
-			for _, p := range []string{filepath.Join(spool.Later, name), filepath.Join("mail", name), filepath.Join("keys", name+".pub")} {
+			for _, p := range []string{filepath.Join(spool.Later, name), filepath.Join("mail", name), filepath.Join("photos", name), filepath.Join("keys", name+".pub")} {
 				if err := os.RemoveAll(filepath.Join(e.dir, p)); err != nil {
 					return err
 				}

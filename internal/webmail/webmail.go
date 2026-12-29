@@ -141,6 +141,8 @@ func (s *Server) Handler() http.Handler {
 	}))
 	mux.HandleFunc("GET /api/page", s.only(s.page))
 	mux.HandleFunc("GET /api/file", s.only(s.file))
+	mux.HandleFunc("GET /api/photo", s.only(s.photo))
+	mux.HandleFunc("POST /api/photo", s.only(s.setPhoto))
 	mux.HandleFunc("POST /api/do", s.only(s.do))
 	mux.HandleFunc("POST /api/send", s.only(s.send))
 	mux.HandleFunc("GET /api/drafts", s.only(s.drafts))

@@ -78,9 +78,40 @@ const size = n => n < 1000 ? n + " B" : n < 1e6 ? Math.round(n / 1000) + " kB" :
 
 const face = n => (n || "?").trim().replace(/^[^\p{L}\p{N}]+/u, "").slice(0, 1).toUpperCase() || "?";
 
+// avatar is the first letter, or the photo if we know whose it is. A mail that only claims
+// to come from a colleague must not get the colleague's photo, so "sure" has to be true.
+let photos = Date.now();
+function avatar(name, address, sure) {
+  const e = el("span", {className: "face", "aria-hidden": "true", textContent: face(name)});
+  const a = (address || "").toLowerCase();
+  if (sure && a.split("@")[1] === state.info.me.split("@")[1]) {
+    const i = el("img", {alt: ""});
+    i.onload = () => e.replaceChildren(i);
+    i.src = "/api/photo?of=" + encodeURIComponent(a) + "&v=" + photos;
+  }
+  return e;
+}
+const certain = m => m.mark === "verified" || (m.place || m.folder) === "Sent";
+
+// shrink cuts a square out of the middle, in the browser, so that only a small picture is sent.
+async function shrink(file) {
+  let b;
+  try { b = await createImageBitmap(file); } catch { throw new Error("This browser cannot read that picture. Try a JPEG or PNG."); }
+  const n = Math.min(b.width, b.height), c = el("canvas", {width: 512, height: 512}), x = c.getContext("2d");
+  x.fillStyle = "#fff"; x.fillRect(0, 0, 512, 512); x.imageSmoothingQuality = "high";
+  x.drawImage(b, (b.width - n) / 2, (b.height - n) / 2, n, n, 0, 0, 512, 512);
+  b.close();
+  return c.toDataURL("image/jpeg", 0.92).split(",")[1];
+}
+
+function drawMe() {
+  const f = avatar(state.info.me, state.info.me, true);
+  f.id = "face"; $("face").replaceWith(f);
+}
+
 async function folders() {
   const i = state.info = await call("/api/folders");
-  $("me").textContent = i.me; $("me").title = i.me; $("face").textContent = face(i.me);
+  $("me").textContent = i.me; $("me").title = i.me; drawMe();
   const item = (name, n) => el("button", {className: "go", onclick: guard(() => go(name)), "aria-current": String(!state.room && name === state.folder)}, icon(name), title(name), n ? el("span", {textContent: n}) : null);
   $("folders").replaceChildren(...i.folders.map(f => item(f.name, f.unread)), ...(i.drafts || state.folder === "drafts" ? [item("drafts", i.drafts)] : []));
   $("places").replaceChildren(...Object.entries(rooms).filter(([, r]) => i.admin || !r.admin).map(([k, r]) =>
@@ -219,7 +250,7 @@ function letter(l, many) {
   const bad = (l.remarks || []).some(r => !r.startsWith("note"));
   const box = el("div", {className: "body"});
   const parts = [
-    el("div", {className: "sender"}, el("span", {className: "face", "aria-hidden": "true", textContent: face(l.name || l.from)}),
+    el("div", {className: "sender"}, avatar(l.name || l.from, l.from, certain(l)),
       el("p", {}, el("b", {textContent: l.name || l.from}), l.name ? " " + l.from : "", el("br"), "to " + (l.to || "nobody"), l.cc ? el("br") : null, l.cc ? "cc " + l.cc : null),
       el("time", {textContent: new Date(l.date * 1000).toLocaleString([], {dateStyle: "medium", timeStyle: "short"})}),
       many ? small("Reply to this mail", () => reply(l, false), "reply") : null),
@@ -269,7 +300,7 @@ async function show(uid) {
     if (mine) { main = card; unfold(l); } else card.append(el("button", {className: "fold", onclick: guard(async () => {
       unfold(await fetchMail(t.folder, t.uid));
       if (!t.seen) await seen(t.folder, [t.uid]);
-    })}, el("span", {className: "face", "aria-hidden": "true", textContent: face(t.name || t.from)}),
+    })}, avatar(t.name || t.from, t.from, certain(t)),
       el("span", {className: "gist"}, el("b", {textContent: (t.mark === "suspicious" ? "⚠ " : "") + (t.folder === "Sent" ? "You" : t.name || t.from) + (t.seen || t.folder === "Sent" ? "" : " · new")}), el("span", {textContent: t.snippet})),
       el("time", {textContent: when(t.date)})));
     parts.push(card);
@@ -468,7 +499,7 @@ const rooms = {
       const mine = state.info.me.split("@")[0];
       return [table(office.people.map(p => {
         const can = office.role === "owner" || p.role === "member";
-        return el("div", {className: "item" + (p.off ? " off" : "")}, el("span", {className: "face", "aria-hidden": "true", textContent: face(p.name)}),
+        return el("div", {className: "item" + (p.off ? " off" : "")}, avatar(p.name, at(p.name), true),
           el("div", {}, el("b", {textContent: at(p.name)}), p.name === mine ? tag("you") : null, p.role === "member" ? null : tag(p.role, "strong"), p.inside ? tag("inside only") : null, p.off ? tag("off", "bad") : null,
             el("small", {textContent: (p.aliases && p.aliases.length ? "also " + p.aliases.join(", ") + " · " : "") + (p.devices === 1 ? "1 device" : p.devices + " devices")})),
           can ? el("span", {className: "tools"}, p.off ? null : button("Edit", () => person(p)),
@@ -525,12 +556,21 @@ const rooms = {
     }},
   record: {name: "Activity", admin: true, text: "What administrators changed, newest first. It is stored locked, and written before each change.",
     draw: async () => [table((await call("/api/admin/record") || []).map(e => el("div", {className: "item"}, el("div", {}, el("b", {textContent: e.by}), " " + e.what, el("small", {textContent: day(e.at)})))))]},
-  settings: {name: "Settings", text: "Your devices, the senders you trust, and how this page looks.",
+  settings: {name: "Settings", text: "Your photo, your devices, the senders you trust, and how this page looks.",
     draw: async () => {
       const [l, known] = await Promise.all([call("/api/devices"), call("/api/allowed").catch(e => e)]);
       const [tl, theme] = choose("Colours", [["", "Like this computer"], ["light", "Light"], ["dark", "Dark"]], root.dataset.theme || "");
       theme.onchange = () => { root.dataset.theme = theme.value; try { localStorage.setItem("theme", theme.value); } catch { /* only for now, then */ } };
-      return [el("h3", {textContent: "Devices"}), table(l.map(d => el("div", {className: "item"}, el("div", {}, el("b", {textContent: d.name}), d.this ? tag("this browser") : null, d.now ? tag("signed in", "good") : null,
+      const pick = el("input", {type: "file", accept: "image/*", hidden: true, onchange: guard(async () => {
+        if (!pick.files[0]) return;
+        await call("/api/photo", {Photo: await shrink(pick.files[0])});
+        photos = Date.now(); drawMe(); await again(); toast("Your photo is saved.");
+      })});
+      return [el("h3", {textContent: "Your photo"}), table([el("div", {className: "item photo"}, avatar(state.info.me, state.info.me, true),
+          el("div", {}, el("small", {textContent: "People with a mailbox on this server see it. Gmail and other services do not."})),
+          el("span", {className: "tools"}, pick, button("Choose a photo", () => pick.click()),
+            button("Remove", async () => { await call("/api/photo", {}); photos = Date.now(); drawMe(); await again(); })))]),
+        el("h3", {textContent: "Devices"}), table(l.map(d => el("div", {className: "item"}, el("div", {}, el("b", {textContent: d.name}), d.this ? tag("this browser") : null, d.now ? tag("signed in", "good") : null,
           el("small", {textContent: d.used ? "Last used " + day(d.used * 1000) : "Never used"})),
         button("Sign out for good", async () => {
           if (!await ask("Sign out " + d.name + "?", "Its password stops working at once.", [], "Sign out", async () => {}, true)) return;
